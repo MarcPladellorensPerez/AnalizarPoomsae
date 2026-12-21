@@ -1,13 +1,14 @@
-import { summarize, compare, frameFeatures, classifyStance, formatTime, toAspect, JOINTS } from './analysis.js';
+import { summarize, compare, frameFeatures, classifyStance, formatTime, kickLevel, JOINTS } from './analysis.js';
 import { getLandmarker, detect, extractFromVideo, serializeFrames, deserializeFrames } from './pose.js';
-import { attachOverlay, drawPose, drawCurve, badLandmarks } from './draw.js';
+import { attachOverlay, drawPose, drawCurve, badLandmarks, nearestIndex } from './draw.js';
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  analyzeFrames: null, analyzeMeta: null,
-  refFrames: null, refMeta: null,
-  stuFrames: null,
+  analyze: null, // { name, url, frames, width, height }
+  ref: null,     // { name, url?, frames? }: url si hay vídeo, frames si ya está analizado
+  stu: null,
   result: null,
+  cameraFrames: null,
 };
 
 // ---------- utilidades de interfaz ----------
@@ -26,12 +27,18 @@ function showTab(name) {
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
-function loadVideo(input, video, player) {
+/** Muestra (o quita, con url nula) un vídeo en su reproductor. */
+function setPlayer(video, player, url) {
+  video.pause();
+  if (url) video.src = url;
+  else { video.removeAttribute('src'); video.load(); }
+  player.hidden = !url;
+}
+
+/** Devuelve el archivo elegido y vacía el campo, para poder volver a elegir el mismo. */
+function takeFile(input) {
   const file = input.files[0];
-  if (!file) return null;
-  if (video.src) URL.revokeObjectURL(video.src);
-  video.src = URL.createObjectURL(file);
-  player.hidden = false;
+  input.value = '';
   return file;
 }
 
@@ -64,23 +71,58 @@ function download(name, data) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-async function withModel(fn) {
+function errorText(e) {
+  if (e.name === 'NotAllowedError') return 'No hay permiso para usar la cámara. Actívalo en los ajustes del navegador.';
+  if (e.name === 'NotFoundError') return 'No se ha encontrado ninguna cámara.';
+  if (e.name === 'NotReadableError') return 'Otra aplicación está usando la cámara.';
+  return e.message || String(e);
+}
+
+function showError(e) {
+  console.error(e);
+  status(`Error: ${errorText(e)}`, 'error');
+}
+
+// Solo hay un análisis en marcha a la vez: comparten el detector.
+let job = null;
+const cancelJob = () => job?.abort();
+
+async function runJob(prefix, fn) {
+  if (job) return;
+  stopCamera();
+  const mine = (job = new AbortController());
+  const prog = $(`${prefix}-progress`), cancel = $(`${prefix}-cancel`);
+  $('a-run').disabled = $('c-run').disabled = $('l-start').disabled = true;
+  prog.value = 0;
+  prog.hidden = cancel.hidden = false;
   try {
     status('Cargando el modelo de detección de postura…');
     await getLandmarker();
-    status('');
-    return await fn();
+    await fn(mine.signal, (p) => (prog.value = p));
   } catch (e) {
-    console.error(e);
-    status(`Error: ${e.message || e}`, 'error');
+    if (e.name === 'AbortError') status('Análisis cancelado.');
+    else showError(e);
+  } finally {
+    job = null;
+    prog.hidden = cancel.hidden = true;
+    $('l-start').disabled = false;
+    updateButtons();
   }
 }
+
+function updateButtons() {
+  $('a-run').disabled = !!job || !state.analyze;
+  $('c-run').disabled = !!job || !(state.ref && state.stu);
+}
+$('a-cancel').addEventListener('click', cancelJob);
+$('c-cancel').addEventListener('click', cancelJob);
 
 function renderSummary(sum, prefix) {
   const s = sum.stats;
   $(`${prefix}-kpis`).innerHTML = [
     kpi(formatTime(s.duracion), 'Duración'),
     kpi(s.patadas, 'Patadas'),
+    kpi(kickLevel(s.alturaPatadaMedia), 'Altura media de patada'),
     kpi(Number.isFinite(s.inclinacionMedia) ? `${Math.round(s.inclinacionMedia)}°` : '–', 'Inclinación del tronco'),
     kpi(s.rodillaApKubi ? `${Math.round(s.rodillaApKubi)}°` : '–', 'Rodilla en ap kubi'),
     kpi(s.rodillaJuchum ? `${Math.round(s.rodillaJuchum)}°` : '–', 'Rodillas en juchum'),
@@ -90,27 +132,29 @@ function renderSummary(sum, prefix) {
 
 // ---------- ANALIZAR ----------
 const aVideo = $('a-video');
-const renderA = attachOverlay(aVideo, $('a-canvas'), () => state.analyzeFrames);
+const renderA = attachOverlay(aVideo, $('a-canvas'), () => state.analyze?.frames);
 
 $('a-file').addEventListener('change', (e) => {
-  const file = loadVideo(e.target, aVideo, $('a-player'));
+  const file = takeFile(e.target);
   if (!file) return;
-  state.analyzeFrames = null;
-  state.analyzeMeta = { nombre: file.name };
+  cancelJob();
+  // La referencia puede estar usando el vídeo anterior.
+  if (state.analyze && state.analyze.url !== state.ref?.url) URL.revokeObjectURL(state.analyze.url);
+  state.analyze = { name: file.name, url: URL.createObjectURL(file) };
+  setPlayer(aVideo, $('a-player'), state.analyze.url);
   $('a-results').hidden = true;
-  $('a-run').disabled = false;
+  status('');
+  updateButtons();
 });
 
-$('a-run').addEventListener('click', () => withModel(async () => {
-  $('a-run').disabled = true;
-  const prog = $('a-progress');
-  prog.hidden = false;
-  try {
+$('a-run').addEventListener('click', () => {
+  const src = state.analyze;
+  return runJob('a', async (signal, onProgress) => {
     status('Analizando el vídeo fotograma a fotograma…');
-    const frames = await extractFromVideo(aVideo, { fps: Number($('a-fps').value), onProgress: (p) => (prog.value = p) });
+    const { frames, width, height } = await extractFromVideo(src.url, { fps: Number($('a-fps').value), onProgress, signal });
     if (frames.length < 3) throw new Error('No se ha detectado a ninguna persona. Prueba con un vídeo donde se vea todo el cuerpo.');
-    state.analyzeFrames = frames;
-    state.analyzeMeta = { ...state.analyzeMeta, width: aVideo.videoWidth, height: aVideo.videoHeight };
+    // Objeto nuevo: si «Comparar» usa el análisis anterior, no se modifica.
+    state.analyze = { ...src, frames, width, height };
     const sum = summarize(frames);
     renderSummary(sum, 'a');
     $('a-stances').innerHTML = Object.entries(sum.stancePct).map(([k, v]) => bar(k, v)).join('');
@@ -126,11 +170,8 @@ $('a-run').addEventListener('click', () => withModel(async () => {
     $('a-results').hidden = false;
     renderA();
     status(`Listo: ${frames.length} fotogramas con postura detectada.`);
-  } finally {
-    prog.hidden = true;
-    $('a-run').disabled = false;
-  }
-}));
+  });
+});
 
 $('a-timeline').addEventListener('click', (e) => {
   const t = e.target.dataset.t;
@@ -138,96 +179,82 @@ $('a-timeline').addEventListener('click', (e) => {
 });
 
 $('a-save-ref').addEventListener('click', () => {
-  if (!state.analyzeFrames) return;
-  const base = (state.analyzeMeta.nombre || 'poomsae').replace(/\.[^.]+$/, '');
-  download(`${base}.referencia.json`, serializeFrames(state.analyzeFrames, state.analyzeMeta));
+  const a = state.analyze;
+  if (!a?.frames) return;
+  download(`${a.name.replace(/\.[^.]+$/, '')}.referencia.json`, serializeFrames(a.frames, { nombre: a.name }));
 });
 
 $('a-use-ref').addEventListener('click', () => {
-  if (!state.analyzeFrames) return;
-  setReference(state.analyzeFrames, `Referencia desde «Analizar»: ${state.analyzeMeta.nombre}`);
+  const a = state.analyze;
+  if (!a?.frames) return;
+  setSource('ref', { name: a.name, url: a.url, frames: a.frames }, `Desde «Analizar»: ${a.name} · ${a.frames.length} fotogramas`);
   showTab('comparar');
 });
 
 // ---------- COMPARAR ----------
 const refVideo = $('c-ref-video');
 const stuVideo = $('c-stu-video');
-const renderRef = attachOverlay(refVideo, $('c-ref-canvas'), () => state.refFrames);
-const renderStu = attachOverlay(stuVideo, $('c-stu-canvas'), () => state.stuFrames, (i) => {
-  const c = state.result?.curve[i];
-  return c ? badLandmarks(c.diffs) : new Set();
+const renderRef = attachOverlay(refVideo, $('c-ref-canvas'), () => state.ref?.frames);
+const renderStu = attachOverlay(stuVideo, $('c-stu-canvas'), () => state.stu?.frames, (t) => {
+  const curve = state.result?.curve;
+  const i = curve ? nearestIndex(curve, t) : -1;
+  return i >= 0 ? badLandmarks(curve[i].diffs) : new Set();
 });
 
-function setReference(frames, info) {
-  state.refFrames = frames;
-  state.refSource = 'frames';
-  $('c-ref-info').textContent = `${info} · ${frames.length} fotogramas`;
-  updateCompareButton();
+/** Cambia la referencia ('ref') o el alumno ('stu') y descarta los resultados anteriores. */
+function setSource(which, source, info) {
+  cancelJob();
+  const old = state[which];
+  if (old?.url && old.url !== source.url && old.url !== state.analyze?.url) URL.revokeObjectURL(old.url);
+  state[which] = source;
+  state.result = null;
+  $('c-results').hidden = true;
+  $(`c-${which}-info`).textContent = info;
+  setPlayer(which === 'ref' ? refVideo : stuVideo, $(`c-${which}-player`), source.url);
+  status('');
+  updateButtons();
 }
 
-function updateCompareButton() {
-  const hasRef = state.refFrames || refVideo.src;
-  const hasStu = state.stuFrames || stuVideo.src;
-  $('c-run').disabled = !(hasRef && hasStu);
+for (const which of ['ref', 'stu']) {
+  $(`c-${which}-file`).addEventListener('change', (e) => {
+    const f = takeFile(e.target);
+    if (f) setSource(which, { name: f.name, url: URL.createObjectURL(f) }, f.name);
+  });
 }
-
-$('c-ref-file').addEventListener('change', (e) => {
-  const f = loadVideo(e.target, refVideo, $('c-ref-player'));
-  if (!f) return;
-  state.refFrames = null;
-  state.refSource = 'video';
-  $('c-ref-info').textContent = f.name;
-  updateCompareButton();
-});
 
 $('c-ref-json').addEventListener('change', async (e) => {
-  const f = e.target.files[0];
+  const f = takeFile(e.target);
   if (!f) return;
   try {
-    const json = JSON.parse(await f.text());
-    setReference(deserializeFrames(json), `Archivo ${f.name}`);
-    $('c-ref-player').hidden = true;
-    refVideo.removeAttribute('src');
+    let json;
+    try { json = JSON.parse(await f.text()); } catch { throw new Error('no es un archivo JSON válido.'); }
+    const frames = deserializeFrames(json);
+    setSource('ref', { name: f.name, frames }, `Archivo ${f.name} · ${frames.length} fotogramas`);
   } catch (err) {
     status(`No se pudo leer la referencia: ${err.message}`, 'error');
   }
 });
 
-$('c-stu-file').addEventListener('change', (e) => {
-  const f = loadVideo(e.target, stuVideo, $('c-stu-player'));
-  if (!f) return;
-  state.stuFrames = null;
-  state.stuSource = 'video';
-  $('c-stu-info').textContent = f.name;
-  updateCompareButton();
-});
-
-$('c-run').addEventListener('click', () => withModel(async () => {
-  $('c-run').disabled = true;
-  const prog = $('c-progress');
-  prog.hidden = false;
-  try {
-    if (state.refSource === 'video' && !state.refFrames) {
-      status('Analizando la referencia…');
-      state.refFrames = await extractFromVideo(refVideo, { onProgress: (p) => (prog.value = p / 2) });
+$('c-run').addEventListener('click', () => {
+  const { ref, stu } = state;
+  return runJob('c', async (signal, onProgress) => {
+    const pending = [[ref, 'la referencia'], [stu, 'al alumno']].filter(([s]) => !s.frames);
+    for (const [i, [source, who]] of pending.entries()) {
+      status(`Analizando ${who}…`);
+      const { frames } = await extractFromVideo(source.url, { signal, onProgress: (p) => onProgress((i + p) / pending.length) });
+      if (!frames.length) throw new Error(`No se ha detectado a ninguna persona al analizar ${who}.`);
+      source.frames = frames;
     }
-    if (state.stuSource === 'video' && !state.stuFrames) {
-      status('Analizando al alumno…');
-      state.stuFrames = await extractFromVideo(stuVideo, { onProgress: (p) => (prog.value = 0.5 + p / 2) });
-    }
-    if (!state.refFrames?.length || !state.stuFrames?.length) throw new Error('No se ha detectado la postura en alguno de los vídeos.');
-    status('Alineando los movimientos (DTW)…');
+    status('Comparando los movimientos…');
     await new Promise((r) => setTimeout(r, 20));
-    state.result = compare(state.refFrames, state.stuFrames);
+    if (signal.aborted) throw new DOMException('Cancelado', 'AbortError');
+    state.result = compare(ref.frames, stu.frames);
     renderComparison(state.result);
-    if (refVideo.src) renderRef();
-    if (stuVideo.src) renderStu();
+    if (ref.url) renderRef();
+    if (stu.url) renderStu();
     status('');
-  } finally {
-    prog.hidden = true;
-    $('c-run').disabled = false;
-  }
-}));
+  });
+});
 
 function renderComparison(r) {
   const color = r.score >= 75 ? 'var(--accent)' : r.score >= 50 ? 'var(--yellow)' : 'var(--red)';
@@ -241,9 +268,11 @@ function renderComparison(r) {
     .filter((j) => j.score !== null)
     .map((j) => bar(j.name, j.score, '', true))
     .join('');
-  $('c-moments').innerHTML = r.moments.length
+  const missing = r.missing.map((m) =>
+    `<li class="warn" data-t="${m.t}" data-reft="${m.from}"><time>${formatTime(m.t)}</time>Falta un tramo: lo que hace la referencia de ${formatTime(m.from)} a ${formatTime(m.to)}.</li>`).join('');
+  $('c-moments').innerHTML = missing + (r.moments.length
     ? r.moments.map((m) => `<li data-t="${m.t}" data-reft="${m.refT}"><time>${formatTime(m.t)}</time>${m.text}</li>`).join('')
-    : '<li>No hay errores importantes. ¡Muy bien!</li>';
+    : missing ? '' : '<li>No hay errores importantes. ¡Muy bien!</li>');
   $('c-results').hidden = false;
   redrawCurve();
 }
@@ -255,8 +284,8 @@ function redrawCurve(cursor = null) {
 }
 
 function seekBoth(t, refT) {
-  if (stuVideo.src) stuVideo.currentTime = t;
-  if (refVideo.src && Number.isFinite(refT)) refVideo.currentTime = refT;
+  if (state.stu?.url) stuVideo.currentTime = t;
+  if (state.ref?.url && Number.isFinite(refT)) refVideo.currentTime = refT;
   redrawCurve(t);
 }
 
@@ -280,46 +309,78 @@ window.addEventListener('resize', () => redrawCurve());
 const lVideo = $('l-video');
 const lCanvas = $('l-canvas');
 const lCtx = lCanvas.getContext('2d');
-let stream = null, liveRunning = false, recording = false, recFrames = [], recStart = 0;
+const MAX_RECORDING = 300; // segundos
+let stream = null, recording = false, recFrames = [], recStart = 0;
+// Cada encendido tiene su número: al apagar cambia, y lo que siga pendiente del anterior se descarta.
+let session = 0;
 
 async function startCamera() {
-  stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
-  lVideo.srcObject = stream;
-  await lVideo.play();
-  lCanvas.width = lVideo.videoWidth;
-  lCanvas.height = lVideo.videoHeight;
-  liveRunning = true;
+  if (job) return;
+  const mine = ++session;
   $('l-start').disabled = true;
-  $('l-rec').disabled = false;
   $('l-stop').disabled = false;
-  liveLoop();
+  try {
+    status('Cargando el modelo de detección de postura…');
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('La cámara solo funciona en https:// o en localhost.');
+    await getLandmarker();
+    if (mine !== session) return;
+    const s = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+    if (mine !== session) { s.getTracks().forEach((t) => t.stop()); return; }
+    stream = s;
+    lVideo.srcObject = s;
+    await lVideo.play();
+    if (mine !== session) return;
+    $('l-rec').disabled = false;
+    status('');
+    await liveLoop(mine);
+  } catch (e) {
+    if (mine !== session) return;
+    stopCamera();
+    showError(e);
+  }
 }
 
 function stopCamera() {
-  liveRunning = false;
+  session++;
   if (recording) toggleRecording();
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
-  $('l-start').disabled = false;
+  lVideo.srcObject = null;
+  lCtx.clearRect(0, 0, lCanvas.width, lCanvas.height);
+  $('l-stance').textContent = '—';
+  $('l-start').disabled = !!job;
   $('l-rec').disabled = true;
   $('l-stop').disabled = true;
 }
 
-async function liveLoop() {
-  if (!liveRunning) return;
-  if (lVideo.readyState >= 2) {
-    const raw = await detect(lVideo);
-    drawPose(lCtx, raw);
-    if (raw) {
-      const lm = toAspect(raw, lVideo.videoWidth, lVideo.videoHeight);
-      const f = frameFeatures(lm);
-      $('l-stance').textContent = classifyStance(f);
-      $('l-angles').innerHTML = JOINTS.map((j) =>
-        `<div><span>${j.name}</span><b>${Number.isFinite(f[j.key]) ? Math.round(f[j.key]) + '°' : '–'}</b></div>`).join('');
-      if (recording) recFrames.push({ t: (performance.now() - recStart) / 1000, raw, lm });
+async function liveLoop(mine) {
+  let last = performance.now();
+  while (mine === session) {
+    if (lVideo.readyState >= 2 && lVideo.videoWidth) {
+      // El tamaño cambia al girar el móvil.
+      if (lCanvas.width !== lVideo.videoWidth || lCanvas.height !== lVideo.videoHeight) {
+        lCanvas.width = lVideo.videoWidth;
+        lCanvas.height = lVideo.videoHeight;
+      }
+      const now = performance.now();
+      const pose = await detect(lVideo, now - last);
+      last = now;
+      if (mine !== session) return;
+      drawPose(lCtx, pose?.raw);
+      const f = pose && frameFeatures(pose.lm);
+      $('l-stance').textContent = f ? classifyStance(f) : 'No te veo';
+      if (f) {
+        $('l-angles').innerHTML = JOINTS.map((j) =>
+          `<div><span>${j.name}</span><b>${Number.isFinite(f[j.key]) ? Math.round(f[j.key]) + '°' : '–'}</b></div>`).join('');
+      }
+      if (recording) {
+        const t = (now - recStart) / 1000;
+        if (pose && t >= 0) recFrames.push({ t, ...pose });
+        if (t > MAX_RECORDING) toggleRecording();
+      }
     }
+    await new Promise(requestAnimationFrame);
   }
-  requestAnimationFrame(liveLoop);
 }
 
 function toggleRecording() {
@@ -334,26 +395,18 @@ function toggleRecording() {
     state.cameraFrames = recFrames;
     renderSummary(summarize(recFrames), 'l');
     $('l-results').hidden = false;
+  } else {
+    status('La grabación no contiene ninguna postura. Colócate dentro del encuadre y repite.', 'error');
   }
 }
 
-$('l-start').addEventListener('click', () => withModel(startCamera));
+$('l-start').addEventListener('click', startCamera);
 $('l-stop').addEventListener('click', stopCamera);
 $('l-rec').addEventListener('click', toggleRecording);
-$('l-to-ref').addEventListener('click', () => {
-  if (!state.cameraFrames) return;
-  setReference(state.cameraFrames, 'Grabación de cámara');
-  $('c-ref-player').hidden = true;
-  refVideo.removeAttribute('src');
-  showTab('comparar');
-});
-$('l-to-stu').addEventListener('click', () => {
-  if (!state.cameraFrames) return;
-  state.stuFrames = state.cameraFrames;
-  state.stuSource = 'frames';
-  $('c-stu-info').textContent = `Grabación de cámara · ${state.cameraFrames.length} fotogramas`;
-  $('c-stu-player').hidden = true;
-  stuVideo.removeAttribute('src');
-  updateCompareButton();
-  showTab('comparar');
-});
+for (const [button, which] of [['l-to-ref', 'ref'], ['l-to-stu', 'stu']]) {
+  $(button).addEventListener('click', () => {
+    if (!state.cameraFrames) return;
+    setSource(which, { name: 'Cámara', frames: state.cameraFrames }, `Grabación de cámara · ${state.cameraFrames.length} fotogramas`);
+    showTab('comparar');
+  });
+}

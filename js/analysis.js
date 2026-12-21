@@ -1,5 +1,7 @@
 // Lógica pura de análisis de poomsae (sin dependencias del navegador).
 // Los landmarks siguen el modelo de 33 puntos de MediaPipe Pose.
+// Cada fotograma es { t, lm }, con lm en coordenadas 3D del mundo (metros,
+// y hacia abajo): así los ángulos no dependen de hacia dónde mire la persona.
 
 export const LM = {
   NOSE: 0,
@@ -34,30 +36,29 @@ export const JOINTS = [
 const MIN_VISIBILITY = 0.3;
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const Z = (p) => p.z ?? 0;
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (Z(a) + Z(b)) / 2 });
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, Z(a) - Z(b));
 
 /** Ángulo en grados en el vértice b formado por a-b-c (0..180). */
 export function angle(a, b, c) {
-  const v1x = a.x - b.x, v1y = a.y - b.y;
-  const v2x = c.x - b.x, v2y = c.y - b.y;
-  const n1 = Math.hypot(v1x, v1y), n2 = Math.hypot(v2x, v2y);
+  const v1 = [a.x - b.x, a.y - b.y, Z(a) - Z(b)];
+  const v2 = [c.x - b.x, c.y - b.y, Z(c) - Z(b)];
+  const n1 = Math.hypot(...v1), n2 = Math.hypot(...v2);
   if (n1 === 0 || n2 === 0) return NaN;
-  const cos = clamp((v1x * v2x + v1y * v2y) / (n1 * n2), -1, 1);
+  const cos = clamp((v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]) / (n1 * n2), -1, 1);
   return (Math.acos(cos) * 180) / Math.PI;
 }
 
-/**
- * Convierte landmarks normalizados de MediaPipe ({x,y,z,visibility} en 0..1)
- * a coordenadas con el eje x corregido por la relación de aspecto,
- * para que los ángulos sean reales.
- */
-export function toAspect(landmarks, width, height) {
-  const k = width / height;
-  return landmarks.map((p) => ({ x: p.x * k, y: p.y, z: p.z ?? 0, v: p.visibility ?? 1 }));
+/** Convierte los landmarks 3D de MediaPipe al formato interno { x, y, z, v }. */
+export function toWorld(landmarks) {
+  return landmarks.map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0, v: p.visibility ?? 1 }));
 }
 
+const LEGS = [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE];
 const visible = (lm, ...idx) => idx.every((i) => lm[i] && lm[i].v >= MIN_VISIBILITY);
+
+const legsVisible = (lm) => visible(lm, ...LEGS);
 
 /** Rasgos de un fotograma: ángulos, anchura de la posición, inclinación, patadas. */
 export function frameFeatures(lm) {
@@ -72,7 +73,7 @@ export function frameFeatures(lm) {
   // Distancia entre tobillos relativa a la longitud del tronco.
   f.anchura = dist(lm[LM.L_ANKLE], lm[LM.R_ANKLE]) / torso;
   // Inclinación del tronco respecto a la vertical (grados).
-  f.inclinacion = (Math.atan2(Math.abs(sh.x - hip.x), Math.abs(hip.y - sh.y)) * 180) / Math.PI;
+  f.inclinacion = (Math.atan2(Math.hypot(sh.x - hip.x, sh.z - hip.z), Math.abs(hip.y - sh.y)) * 180) / Math.PI;
   // Altura del pie más alto sobre la cadera (positivo = por encima), en troncos.
   const highestAnkleY = Math.min(lm[LM.L_ANKLE].y, lm[LM.R_ANKLE].y);
   f.alturaPatada = (hip.y - highestAnkleY) / torso;
@@ -80,42 +81,43 @@ export function frameFeatures(lm) {
   f.pieLevantado = Math.abs(lm[LM.L_ANKLE].y - lm[LM.R_ANKLE].y) / torso;
   // Centro aproximado (cadera) respecto a los pies: equilibrio.
   const feetMid = mid(lm[LM.L_ANKLE], lm[LM.R_ANKLE]);
-  f.desequilibrio = Math.abs(hip.x - feetMid.x) / torso;
+  f.desequilibrio = Math.hypot(hip.x - feetMid.x, hip.z - feetMid.z) / torso;
+  // Sin piernas visibles no se puede hablar de posiciones ni de patadas.
+  f.piernasVisibles = legsVisible(lm);
+  if (!f.piernasVisibles) f.anchura = f.alturaPatada = f.pieLevantado = f.desequilibrio = NaN;
   return f;
 }
 
 /**
- * Clasificación aproximada de la posición (seogi) a partir de rasgos 2D.
- * Es heurística: funciona mejor con la cámara de frente o de lado y todo el cuerpo visible.
+ * Clasificación aproximada de la posición (seogi) a partir de los rasgos.
+ * Es heurística. MediaPipe suele dar unos 155-165° en 3D para una pierna estirada.
  */
 export function classifyStance(f) {
   const { rodillaIzq: kl, rodillaDer: kr, anchura: w } = f;
+  if (!f.piernasVisibles) return 'Desconocida';
   if (f.pieLevantado > 0.6 || f.alturaPatada > -0.3) return 'Patada / apoyo a una pierna';
   if (Number.isNaN(kl) || Number.isNaN(kr)) return 'Desconocida';
   const bent = Math.min(kl, kr), straight = Math.max(kl, kr);
   if (kl < 155 && kr < 155 && Math.abs(kl - kr) < 20 && w > 1.1) return 'Juchum seogi (jinete)';
-  if (bent < 150 && straight > 160 && w > 0.9) return 'Ap kubi (larga adelantada)';
+  if (bent < 148 && straight > 153 && w > 0.9) return 'Ap kubi (larga adelantada)';
   if (bent < 145 && straight >= 145 && w > 0.5 && w <= 1.2) return 'Dwit kubi (atrasada)';
-  if (bent > 160 && w > 0.35 && w <= 0.9) return 'Ap seogi (caminando)';
-  if (bent > 160 && w <= 0.35) return 'Moa / Naranhi seogi (pies juntos)';
+  if (bent > 150 && w > 0.35 && w <= 0.9) return 'Ap seogi (caminando)';
+  if (bent > 150 && w <= 0.35) return 'Moa / Naranhi seogi (pies juntos)';
   return 'Transición';
 }
 
 /**
- * Descarta poses imposibles (p. ej. los primeros fotogramas, antes de que el
- * seguimiento de MediaPipe converja): piernas plegadas sobre sí mismas o
- * segmentos con longitudes absurdas respecto al tronco.
+ * Descarta poses imposibles (esqueleto colapsado). Las longitudes se miden en 3D,
+ * así que una pierna que apunta a la cámara no se confunde con una pierna corta.
  */
 export function isPlausible(lm) {
-  const sh = mid(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]);
-  const hip = mid(lm[LM.L_HIP], lm[LM.R_HIP]);
-  const torso = dist(sh, hip);
+  const torso = dist(mid(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]), mid(lm[LM.L_HIP], lm[LM.R_HIP]));
   if (!(torso > 0)) return false;
   for (const [h, k, a] of [[LM.L_HIP, LM.L_KNEE, LM.L_ANKLE], [LM.R_HIP, LM.R_KNEE, LM.R_ANKLE]]) {
     if (!visible(lm, h, k, a)) continue;
     const thigh = dist(lm[h], lm[k]) / torso, shin = dist(lm[k], lm[a]) / torso;
-    if (thigh < 0.3 || thigh > 2.5 || shin < 0.3 || shin > 2.5) return false;
-    if (angle(lm[h], lm[k], lm[a]) < 25) return false;
+    if (thigh < 0.2 || thigh > 3 || shin < 0.2 || shin > 3) return false;
+    if (angle(lm[h], lm[k], lm[a]) < 12) return false;
   }
   return true;
 }
@@ -132,7 +134,10 @@ const std = (a) => {
  * frames: [{ t, lm }] con lm en coordenadas de toAspect().
  */
 export function summarize(frames) {
+  const total0 = frames.length;
   frames = frames.filter((fr) => isPlausible(fr.lm));
+  // Proporción de fotogramas en los que se ve bien el cuerpo entero.
+  const calidad = total0 ? frames.filter((fr) => legsVisible(fr.lm)).length / total0 : 0;
   const feats = frames.map((fr) => ({ t: fr.t, f: frameFeatures(fr.lm) }));
   const stances = {};
   const timeline = [];
@@ -174,6 +179,7 @@ export function summarize(frames) {
   const stats = {
     duracion: feats.length ? feats[feats.length - 1].t - feats[0].t : 0,
     fotogramas: feats.length,
+    calidad,
     patadas: kicks,
     alturaPatadaMedia: kickHeights.length ? mean(kickHeights) : null,
     inclinacionMedia: mean(leans),
@@ -184,6 +190,8 @@ export function summarize(frames) {
   };
 
   const tips = [];
+  if (calidad < 0.8)
+    tips.push(`Solo se ve bien el cuerpo entero en el ${Math.round(calidad * 100)}% del vídeo. Los resultados son poco fiables: graba con las piernas y los pies siempre en el encuadre.`);
   if (stats.rodillaApKubi !== null && stats.rodillaApKubi > 140)
     tips.push(`En ap kubi la rodilla delantera está poco flexionada (${Math.round(stats.rodillaApKubi)}°). Bájate más, la rodilla debe quedar sobre los dedos del pie.`);
   if (stats.rodillaJuchum !== null && stats.rodillaJuchum > 145)
@@ -203,17 +211,56 @@ export function summarize(frames) {
 
 /** Vector de ángulos articulares de un fotograma (con NaN si no es visible). */
 export function angleVector(lm) {
-  const f = frameFeatures(lm);
-  return JOINTS.map((j) => f[j.key]);
+  return JOINTS.map((j) => (visible(lm, ...j.pts) ? angle(...j.pts.map((i) => lm[i])) : NaN));
 }
 
-/** Diferencia media absoluta entre dos vectores de ángulos, ignorando NaN. */
+/** Diferencia media absoluta entre los ángulos de dos vectores, ignorando NaN. */
 export function angleDistance(a, b) {
   let s = 0, n = 0;
-  for (let i = 0; i < a.length; i++) {
-    if (Number.isFinite(a[i]) && Number.isFinite(b[i])) { s += Math.abs(a[i] - b[i]); n++; }
+  for (let i = 0; i < JOINTS.length; i++) {
+    const d = Math.abs(a[i] - b[i]);
+    if (d === d) { s += d; n++; }
   }
   return n ? s / n : 90;
+}
+
+/** Orientación del cuerpo en el plano del suelo (grados), con hombros y caderas. */
+export function facing(lm) {
+  const dx = lm[11].x - lm[12].x + lm[23].x - lm[24].x;
+  const dz = Z(lm[11]) - Z(lm[12]) + Z(lm[23]) - Z(lm[24]);
+  return (Math.atan2(dz, dx) * 180) / Math.PI;
+}
+
+const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+
+// La orientación estimada es ruidosa: se toleran 30° y el resto pesa poco.
+const YAW_TOLERANCE = 30, YAW_WEIGHT = 0.15;
+const yawPenalty = (d) => Math.max(0, Math.abs(wrap(d)) - YAW_TOLERANCE) * YAW_WEIGHT;
+
+const YAW = JOINTS.length; // posición de la orientación dentro del vector
+const poseDistance = (a, b) => angleDistance(a, b) + yawPenalty(a[YAW] - b[YAW]);
+
+/** Reduce la secuencia a `fps` como máximo (las grabaciones de cámara van a 30-60). */
+export function resample(frames, fps = 10) {
+  const out = [];
+  let slot = -1;
+  for (const f of frames) {
+    const k = Math.floor((f.t - frames[0].t) * fps + 1e-6);
+    if (k > slot) { out.push(f); slot = k; }
+  }
+  return out;
+}
+
+/** Vectores de ángulos + orientación relativa a la del comienzo, suavizada. */
+function poseVectors(frames) {
+  const yaws = frames.map((f) => facing(f.lm));
+  const y0 = yaws[0];
+  const rel = yaws.map((y) => wrap(y - y0));
+  return frames.map((f, i) => {
+    const win = rel.slice(Math.max(0, i - 2), i + 3).map((y) => wrap(y - rel[i]));
+    return [...angleVector(f.lm), wrap(rel[i] + median(win))];
+  });
 }
 
 /**
@@ -224,113 +271,172 @@ export function dtw(A, B, distFn = angleDistance) {
   const n = A.length, m = B.length;
   if (!n || !m) return { path: [], cost: Infinity };
   const W = m + 1;
-  const D = new Float64Array((n + 1) * W).fill(Infinity);
-  D[0] = 0;
+  // Basta con la fila anterior y una tabla de direcciones (0 diagonal, 1 arriba, 2 izquierda).
+  let prev = new Float64Array(W).fill(Infinity), cur = new Float64Array(W);
+  const dir = new Uint8Array((n + 1) * W);
+  prev[0] = 0;
   for (let i = 1; i <= n; i++) {
+    cur[0] = Infinity;
     for (let j = 1; j <= m; j++) {
-      const c = distFn(A[i - 1], B[j - 1]);
-      D[i * W + j] = c + Math.min(D[(i - 1) * W + j], D[i * W + j - 1], D[(i - 1) * W + j - 1]);
+      const diag = prev[j - 1], up = prev[j], left = cur[j - 1];
+      let best = diag, d = 0;
+      if (up < best) { best = up; d = 1; }
+      if (left < best) { best = left; d = 2; }
+      cur[j] = distFn(A[i - 1], B[j - 1]) + best;
+      dir[i * W + j] = d;
     }
+    [prev, cur] = [cur, prev];
   }
   const path = [];
   let i = n, j = m;
   while (i > 0 && j > 0) {
     path.push([i - 1, j - 1]);
-    const diag = D[(i - 1) * W + j - 1], up = D[(i - 1) * W + j], left = D[i * W + j - 1];
-    if (diag <= up && diag <= left) { i--; j--; }
-    else if (up < left) i--;
-    else j--;
+    const d = dir[i * W + j];
+    if (d !== 2) i--;
+    if (d !== 1) j--;
   }
   path.reverse();
-  return { path, cost: D[n * W + m] / path.length };
+  return { path, cost: prev[m] / path.length };
 }
 
-/** Puntuación 0-100 a partir de una diferencia media de ángulos (0° = 100, 45°+ = 0). */
-export const scoreFromDiff = (deg) => clamp(100 - (deg * 100) / 45, 0, 100);
+const TOLERANCE = 4; // grados de error atribuibles a la propia detección
+
+/**
+ * Puntuación 0-100 a partir de un error en grados. `zero` es el error que vale 0:
+ * al comparar se usa el que tendría alguien que se quedara quieto.
+ */
+export const scoreFromDiff = (deg, zero = 45) =>
+  clamp(100 * (1 - Math.max(0, deg - TOLERANCE) / Math.max(1, zero - TOLERANCE)), 0, 100);
+
+const weightedMean = (vals, w) => {
+  let s = 0, n = 0;
+  vals.forEach((v, i) => { if (Number.isFinite(v)) { s += v * w[i]; n += w[i]; } });
+  return n ? s / n : NaN;
+};
 
 /**
  * Compara la ejecución del alumno con una referencia.
  * ref, student: [{ t, lm }]. Devuelve puntuación global, por articulación,
- * curva de similitud en el tiempo del alumno y momentos a corregir.
+ * curva de similitud en el tiempo del alumno, tramos que faltan y momentos a corregir.
  */
 export function compare(ref, student, { maxMoments = 5, minGap = 1.5 } = {}) {
-  ref = ref.filter((f) => isPlausible(f.lm));
-  student = student.filter((f) => isPlausible(f.lm));
-  if (!ref.length || !student.length) throw new Error('No hay fotogramas con pose para comparar.');
-  const A = ref.map((f) => angleVector(f.lm));
-  const B = student.map((f) => angleVector(f.lm));
-  const { path } = dtw(A, B);
-  if (!path.length) throw new Error('No hay fotogramas con pose para comparar.');
+  const usable = (frames, quien) => {
+    const ok = frames.filter((f) => isPlausible(f.lm) && legsVisible(f.lm));
+    if (ok.length < 5 || ok.length < frames.length * 0.4)
+      throw new Error(`No se ve bien el cuerpo entero en el vídeo ${quien}. Graba con las piernas y los pies siempre en el encuadre.`);
+    return resample(ok);
+  };
+  ref = usable(ref, 'de referencia');
+  student = usable(student, 'del alumno');
 
-  // Para cada fotograma del alumno, diferencias por articulación (media de sus emparejamientos).
-  const perStudent = B.map(() => ({ sum: JOINTS.map(() => 0), signed: JOINTS.map(() => 0), cnt: JOINTS.map(() => 0), refIdx: -1 }));
-  const jointSum = JOINTS.map(() => 0), jointCnt = JOINTS.map(() => 0);
+  const A = poseVectors(ref), B = poseVectors(student);
+  const { path } = dtw(A, B, poseDistance);
+
+  // Cuánto se aparta cada fotograma de la postura inicial de la referencia. Quien no
+  // se mueve comete justo ese error, y los momentos con técnica pesan más que las esperas.
+  const devA = A.map((v) => poseDistance(v, A[0]));
+  const weight = (d) => clamp(d / 20, 0.1, 1);
+  const wA = devA.map(weight);
+  const wB = B.map((v) => weight(poseDistance(v, A[0])));
+  const zero = clamp(weightedMean(devA, wA), 12, 45);
+  if (Math.max(...devA) < 12) throw new Error('La referencia apenas tiene movimiento: no sirve para comparar.');
+
+  // Error de cada fotograma, visto desde la referencia y desde el alumno.
+  const empty = () => ({ err: 0, n: 0, sum: JOINTS.map(() => 0), signed: JOINTS.map(() => 0), cnt: JOINTS.map(() => 0), yaw: 0, first: -1 });
+  const byRef = A.map(empty), byStu = B.map(empty);
   for (const [i, j] of path) {
-    if (perStudent[j].refIdx < 0) perStudent[j].refIdx = i;
-    for (let k = 0; k < JOINTS.length; k++) {
-      const a = A[i][k], b = B[j][k];
-      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
-      const d = b - a;
-      perStudent[j].sum[k] += Math.abs(d);
-      perStudent[j].signed[k] += d;
-      perStudent[j].cnt[k]++;
-      jointSum[k] += Math.abs(d);
-      jointCnt[k]++;
+    const e = poseDistance(A[i], B[j]);
+    const yaw = Math.abs(wrap(B[j][YAW] - A[i][YAW]));
+    for (const [acc, other] of [[byRef[i], j], [byStu[j], i]]) {
+      if (acc.first < 0) acc.first = other;
+      acc.err += e; acc.n++; acc.yaw += yaw;
+      for (let k = 0; k < JOINTS.length; k++) {
+        const d = B[j][k] - A[i][k];
+        if (!Number.isFinite(d)) continue;
+        acc.sum[k] += Math.abs(d); acc.signed[k] += d; acc.cnt[k]++;
+      }
     }
   }
+  const refErr = byRef.map((x) => x.err / x.n);
+  const stuErr = byStu.map((x) => x.err / x.n);
 
-  const curve = student.map((fr, j) => {
-    const p = perStudent[j];
-    const diffs = p.sum.map((s, k) => (p.cnt[k] ? s / p.cnt[k] : NaN));
-    const valid = diffs.filter(Number.isFinite);
-    const diff = valid.length ? mean(valid) : NaN;
-    return { t: fr.t, refT: ref[Math.max(0, p.refIdx)].t, diff, score: Number.isFinite(diff) ? scoreFromDiff(diff) : NaN, diffs, signed: p.signed.map((s, k) => (p.cnt[k] ? s / p.cnt[k] : NaN)) };
-  });
+  // Desde la referencia se nota lo que falta; desde el alumno, lo que sobra.
+  const score = Math.round(Math.min(
+    scoreFromDiff(weightedMean(refErr, wA), zero),
+    scoreFromDiff(weightedMean(stuErr, wB), zero),
+  ));
+
+  const curve = byStu.map((p, j) => ({
+    t: student[j].t,
+    refT: ref[p.first].t,
+    diff: stuErr[j],
+    score: scoreFromDiff(stuErr[j], zero),
+    yaw: p.yaw / p.n,
+    diffs: p.sum.map((s, k) => (p.cnt[k] ? s / p.cnt[k] : NaN)),
+    signed: p.signed.map((s, k) => (p.cnt[k] ? s / p.cnt[k] : NaN)),
+  }));
 
   const joints = JOINTS.map((j, k) => {
-    const d = jointCnt[k] ? jointSum[k] / jointCnt[k] : NaN;
+    const d = weightedMean(byRef.map((x) => (x.cnt[k] ? x.sum[k] / x.cnt[k] : NaN)), wA);
     return { key: j.key, name: j.name, diff: d, score: Number.isFinite(d) ? Math.round(scoreFromDiff(d)) : null };
   });
 
-  const validScores = curve.map((c) => c.score).filter(Number.isFinite);
-  const score = Math.round(mean(validScores));
+  // Tramos de la referencia que el alumno no hace: más de 0,8 s seguidos emparejados
+  // con un mismo instante del alumno, en los que la referencia sí se mueve.
+  const missing = [];
+  for (let i = 0; i < path.length;) {
+    let k = i;
+    while (k + 1 < path.length && path[k + 1][1] === path[i][1]) k++;
+    const from = path[i][0], to = path[k][0];
+    const moved = Math.max(...A.slice(from, to + 1).map((v) => poseDistance(v, A[from])));
+    if (ref[to].t - ref[from].t > 0.8 && moved > 12 && Math.max(...refErr.slice(from, to + 1)) > 12)
+      missing.push({ from: ref[from].t, to: ref[to].t, t: student[path[i][1]].t });
+    i = k + 1;
+  }
 
   // Momentos con más error, suavizados y separados en el tiempo.
+  // Cuenta tanto el error medio como el de una sola articulación (a mitad de peso).
   const smooth = curve.map((c, idx) => {
-    const win = curve.slice(Math.max(0, idx - 2), idx + 3).map((x) => x.diff).filter(Number.isFinite);
-    return { idx, val: win.length ? mean(win) : -1 };
+    const win = curve.slice(Math.max(0, idx - 2), idx + 3);
+    const perJoint = JOINTS.map((_, k) => mean(win.map((x) => x.diffs[k]).filter(Number.isFinite)));
+    const diff = mean(win.map((x) => x.diff));
+    return { idx, diff, val: Math.max(diff, Math.max(...perJoint.filter(Number.isFinite), 0) / 2) };
   });
   smooth.sort((a, b) => b.val - a.val);
   const moments = [];
   for (const s of smooth) {
-    if (moments.length >= maxMoments || s.val < 12) break;
+    if (moments.length >= maxMoments || s.val < 10) break;
     const c = curve[s.idx];
     if (moments.some((m) => Math.abs(m.t - c.t) < minGap)) continue;
     let worst = -1, worstVal = -1;
     c.diffs.forEach((d, k) => { if (Number.isFinite(d) && d > worstVal) { worstVal = d; worst = k; } });
     if (worst < 0) continue;
+    const base = { t: c.t, refT: c.refT, score: Math.round(scoreFromDiff(s.diff, zero)) };
+    if (yawPenalty(c.yaw) > angleDistance(c.diffs, JOINTS.map(() => 0))) {
+      moments.push({ ...base, joint: 'orientación', diff: Math.round(c.yaw),
+        text: `Orientación distinta a la de la referencia (unos ${Math.round(c.yaw)}°). Revisa el giro.` });
+      continue;
+    }
     const j = JOINTS[worst];
     const o = j.g === 'f' ? 'a' : 'o';
     const dir = c.signed[worst] > 0 ? `demasiado extendid${o}` : `demasiado flexionad${o}`;
-    moments.push({
-      t: c.t,
-      refT: c.refT,
-      score: Math.round(scoreFromDiff(s.val)),
-      joint: j.name,
-      diff: Math.round(worstVal),
-      text: `${capitalize(j.name)} ${dir} (${Math.round(worstVal)}° de diferencia con la referencia).`,
-    });
+    moments.push({ ...base, joint: j.name, diff: Math.round(worstVal),
+      text: `${capitalize(j.name)} ${dir} (${Math.round(worstVal)}° de diferencia con la referencia).` });
   }
   moments.sort((a, b) => a.t - b.t);
 
   const refDur = ref[ref.length - 1].t - ref[0].t;
   const stuDur = student[student.length - 1].t - student[0].t;
-  const ritmo = refDur > 0 ? stuDur / refDur : 1;
-
-  return { score, joints, curve, moments, ritmo, refDur, stuDur };
+  return { score, joints, curve, moments, missing, ritmo: refDur > 0 ? stuDur / refDur : 1, refDur, stuDur };
 }
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Nivel de una patada a partir de su altura sobre la cadera (en troncos). */
+export function kickLevel(h) {
+  if (h === null) return '–';
+  return h >= 1 ? 'Cabeza' : h >= 0.2 ? 'Tronco' : 'Baja';
+}
 
 export function formatTime(t) {
   const m = Math.floor(t / 60);

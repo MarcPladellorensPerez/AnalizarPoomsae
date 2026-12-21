@@ -43,7 +43,7 @@ export function badLandmarks(diffs, threshold = 20) {
   return s;
 }
 
-function nearestIndex(frames, t) {
+export function nearestIndex(frames, t) {
   let lo = 0, hi = frames.length - 1;
   if (hi < 0) return -1;
   while (lo < hi) {
@@ -56,16 +56,16 @@ function nearestIndex(frames, t) {
 
 /**
  * Mantiene el esqueleto sincronizado con la reproducción del vídeo.
- * getFrames() devuelve los fotogramas analizados; getBad(i) los puntos a resaltar.
+ * getFrames() devuelve los fotogramas analizados; getBad(t) los puntos a resaltar en ese instante.
  */
 export function attachOverlay(video, canvas, getFrames, getBad = () => new Set()) {
   const ctx = canvas.getContext('2d');
   const render = () => {
     const frames = getFrames();
     if (!frames || !frames.length) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
-    if (canvas.width !== video.videoWidth) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
     const i = nearestIndex(frames, video.currentTime);
-    drawPose(ctx, i >= 0 ? frames[i].raw : null, { bad: i >= 0 ? getBad(i) : new Set() });
+    drawPose(ctx, i >= 0 ? frames[i].raw : null, { bad: i >= 0 ? getBad(frames[i].t) : new Set() });
   };
   const loop = () => { render(); if (!video.paused && !video.ended) requestAnimationFrame(loop); };
   video.addEventListener('play', () => requestAnimationFrame(loop));

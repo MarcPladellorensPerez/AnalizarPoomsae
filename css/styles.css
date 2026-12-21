@@ -60,7 +60,7 @@ progress { width: 100%; margin-top: 12px; accent-color: var(--accent); }
 
 .player { position: relative; margin-top: 12px; border-radius: 10px; overflow: hidden; background: #000; }
 .player video { display: block; width: 100%; height: auto; max-height: 70vh; }
-.player canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.player canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .player.live video, .player.live canvas { transform: scaleX(-1); }
 .player.live { min-height: 240px; }
 .live-badge {
@@ -117,3 +117,6 @@ footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 24p
   .bar { grid-template-columns: 120px 1fr 40px; }
   main { padding: 12px; }
 }
+
+[hidden] { display: none !important; }
+.warn { color: var(--yellow); }

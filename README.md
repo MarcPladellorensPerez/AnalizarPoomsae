@@ -10,9 +10,10 @@ Web app para analizar poomsae de taekwondo con detección de postura. Funciona e
   - inclinación y estabilidad del tronco,
   - consejos concretos ("en ap kubi la rodilla delantera está poco flexionada…").
 - **Comparar**: compara la ejecución de un alumno con una referencia (el maestro). Alinea los dos vídeos aunque vayan a distinto ritmo (*Dynamic Time Warping*) y da:
-  - una puntuación de precisión de 0 a 100,
+  - una puntuación de precisión de 0 a 100, donde 0 equivale a quedarse quieto,
   - una gráfica de similitud a lo largo del poomsae (clic para saltar a ese momento),
   - la puntuación de cada articulación (rodillas, caderas, codos, hombros),
+  - los tramos de la referencia que faltan,
   - los momentos con más error, con el texto de la corrección. Las articulaciones mal colocadas se marcan en rojo sobre el vídeo.
   - La referencia se puede guardar como `.json` y reutilizar.
 - **Cámara**: análisis en directo con la webcam (posición y ángulos en tiempo real). Puedes grabar y comparar con la referencia.
@@ -37,7 +38,9 @@ y abre http://localhost:8080. También se puede publicar con **GitHub Pages**: e
 
 ## Limitaciones
 
-El análisis es en 2D a partir de un solo vídeo. La clasificación de posiciones es heurística y orientativa, sobre todo si la cámara está en diagonal. La puntuación compara ángulos articulares, no la dirección ni el desplazamiento por el tapiz.
+El análisis usa la postura 3D que MediaPipe estima con una sola cámara: la profundidad es aproximada y de espaldas se equivoca más. La clasificación de posiciones es heurística y orientativa. La puntuación compara ángulos articulares y la orientación del cuerpo respecto al inicio, no el desplazamiento por el tapiz.
+
+Las referencias `.json` guardadas con la primera versión no sirven: vuelve a analizar el vídeo y guárdalas de nuevo.
 
 ## Desarrollo
 
