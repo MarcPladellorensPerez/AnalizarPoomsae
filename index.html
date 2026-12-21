@@ -41,6 +41,9 @@
             <canvas id="a-canvas"></canvas>
           </div>
           <div class="row">
+            <label class="small">Poomsae
+              <select id="a-poomsae"><option value="">Sin elegir (análisis general)</option></select>
+            </label>
             <label class="small">Fotogramas por segundo
               <select id="a-fps"><option>5</option><option selected>10</option><option>15</option></select>
             </label>
@@ -48,6 +51,23 @@
             <button id="a-cancel" hidden>Cancelar</button>
           </div>
           <progress id="a-progress" max="1" value="0" hidden></progress>
+          <details id="a-sequence" hidden>
+            <summary>Ver la secuencia que se va a evaluar</summary>
+            <ol></ol>
+          </details>
+        </div>
+
+        <div class="card" id="a-moves" hidden>
+          <div class="score-row">
+            <div class="score" id="m-score">–</div>
+            <div>
+              <h2 id="m-title"></h2>
+              <p id="m-summary" class="hint"></p>
+            </div>
+          </div>
+          <p id="m-warning" class="warn" hidden></p>
+          <h3>Movimiento a movimiento <span class="hint">(pulsa para verlo en el vídeo)</span></h3>
+          <ol id="m-list" class="moves"></ol>
         </div>
 
         <div class="card" id="a-results" hidden>

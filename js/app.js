@@ -1,4 +1,6 @@
 import { summarize, compare, frameFeatures, classifyStance, formatTime, kickLevel, JOINTS } from './analysis.js';
+import { POOMSAE, STANCE_NAMES, DIRECTION_NAMES } from './poomsae.js';
+import { evaluatePoomsae, guessPoomsae } from './movements.js';
 import { getLandmarker, detect, extractFromVideo, serializeFrames, deserializeFrames } from './pose.js';
 import { attachOverlay, drawPose, drawCurve, badLandmarks, nearestIndex } from './draw.js';
 
@@ -44,6 +46,12 @@ function takeFile(input) {
 
 function kpi(value, label) {
   return `<div class="kpi"><b>${value}</b><span>${label}</span></div>`;
+}
+
+function setScore(el, score) {
+  const ok = Number.isFinite(score);
+  el.textContent = ok ? score : '–';
+  el.style.borderColor = !ok ? 'var(--line)' : score >= 75 ? 'var(--accent)' : score >= 50 ? 'var(--yellow)' : 'var(--red)';
 }
 
 function bar(label, pct, suffix = '%', colored = false) {
@@ -142,16 +150,62 @@ $('a-file').addEventListener('change', (e) => {
   if (state.analyze && state.analyze.url !== state.ref?.url) URL.revokeObjectURL(state.analyze.url);
   state.analyze = { name: file.name, url: URL.createObjectURL(file) };
   setPlayer(aVideo, $('a-player'), state.analyze.url);
-  $('a-results').hidden = true;
+  $('a-results').hidden = $('a-moves').hidden = true;
   status('');
   updateButtons();
 });
 
+// Evaluación por movimientos: al cambiar de poomsae no hace falta volver a analizar el vídeo.
+$('a-poomsae').append(...Object.keys(POOMSAE).map((name) => new Option(name)));
+$('a-poomsae').addEventListener('change', () => {
+  const moves = POOMSAE[$('a-poomsae').value];
+  $('a-sequence').hidden = !moves;
+  if (moves) {
+    $('a-sequence').querySelector('ol').innerHTML = moves.map((m) => `<li>${m.tech} · ${moveDetail(m)}</li>`).join('');
+  }
+  renderMoves();
+});
+
+const moveDetail = (m) => [STANCE_NAMES[m.stance], DIRECTION_NAMES[m.dir]].filter(Boolean).join(', ');
+
+function renderMoves() {
+  const name = $('a-poomsae').value, frames = state.analyze?.frames;
+  $('a-moves').hidden = !(name && frames);
+  if (!name || !frames) return;
+  const r = evaluatePoomsae(frames, POOMSAE[name]);
+  const guess = guessPoomsae(frames);
+  const warnings = [];
+  if (guess.name !== name && guess.fit < 0.3 && guess.fit < r.fit * 0.7) warnings.push(`Este vídeo se parece más a ${guess.name}. ¿Has elegido el poomsae correcto?`);
+  else if (!r.reliable) warnings.push('Reconozco muy pocos movimientos, así que no doy nota. Comprueba que has elegido el poomsae correcto, que empiezas mirando a la cámara y que se te ve entero.');
+  if (r.mirrored) warnings.push('Los giros van hacia el lado contrario: el vídeo está en espejo o has empezado por el otro lado. Lo he tenido en cuenta al evaluar.');
+  $('m-warning').hidden = !warnings.length;
+  $('m-warning').textContent = warnings.join(' ');
+  $('m-title').textContent = name;
+  setScore($('m-score'), r.reliable ? r.score : NaN);
+  const count = (s) => r.moves.filter((m) => m.status === s).length;
+  $('m-summary').textContent = `${count('bien')} bien · ${count('mejorable')} por mejorar · ${count('revisar')} por revisar · ${count('no')} sin encontrar. Se revisan la posición, la dirección, la altura de los brazos y las patadas.`;
+  $('m-list').innerHTML = r.moves.map((m) => `<li><button class="${m.status}" ${m.t === null ? 'disabled' : `data-t="${m.t}"`}>
+    <span class="n">${m.n}</span><span>${m.tech}</span><span>${m.t === null ? '–' : `${formatTime(m.t)} · ${m.score}`}</span>
+    <small>${moveDetail(m)}</small>${m.issues.map((x) => `<small class="issue">${x}</small>`).join('')}${m.doubtful ? '<small>Medida poco precisa: la pierna apunta hacia la cámara o en sentido contrario. Compruébalo en el vídeo.</small>' : ''}</button></li>`).join('');
+}
+
+$('m-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-t]');
+  if (!b) return;
+  $('m-list').querySelector('[aria-current]')?.removeAttribute('aria-current');
+  b.setAttribute('aria-current', 'true');
+  aVideo.pause();
+  aVideo.currentTime = Number(b.dataset.t);
+  $('a-player').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+});
+
 $('a-run').addEventListener('click', () => {
   const src = state.analyze;
+  // Las paradas entre técnicas son breves: por debajo de 10 fotogramas/s se pierden.
+  const fps = Math.max(Number($('a-fps').value), $('a-poomsae').value ? 10 : 0);
   return runJob('a', async (signal, onProgress) => {
     status('Analizando el vídeo fotograma a fotograma…');
-    const { frames, width, height } = await extractFromVideo(src.url, { fps: Number($('a-fps').value), onProgress, signal });
+    const { frames, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal });
     if (frames.length < 3) throw new Error('No se ha detectado a ninguna persona. Prueba con un vídeo donde se vea todo el cuerpo.');
     // Objeto nuevo: si «Comparar» usa el análisis anterior, no se modifica.
     state.analyze = { ...src, frames, width, height };
@@ -168,6 +222,7 @@ $('a-run').addEventListener('click', () => {
     legend.innerHTML = used.map((s) => `<span><i style="background:${STANCE_COLORS[s]}"></i>${s}</span>`).join('');
     $('a-timeline').after(legend);
     $('a-results').hidden = false;
+    renderMoves();
     renderA();
     status(`Listo: ${frames.length} fotogramas con postura detectada.`);
   });
@@ -257,9 +312,7 @@ $('c-run').addEventListener('click', () => {
 });
 
 function renderComparison(r) {
-  const color = r.score >= 75 ? 'var(--accent)' : r.score >= 50 ? 'var(--yellow)' : 'var(--red)';
-  $('c-score').textContent = Number.isFinite(r.score) ? r.score : '–';
-  $('c-score').style.borderColor = color;
+  setScore($('c-score'), r.score);
   const pct = Math.round((r.ritmo - 1) * 100);
   const ritmo = Math.abs(pct) < 8 ? 'Ritmo muy parecido al de la referencia.'
     : pct > 0 ? `Vas un ${pct}% más lento que la referencia.` : `Vas un ${-pct}% más rápido que la referencia.`;

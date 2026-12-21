@@ -231,7 +231,7 @@ export function facing(lm) {
   return (Math.atan2(dz, dx) * 180) / Math.PI;
 }
 
-const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+export const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 
 // La orientación estimada es ruidosa: se toleran 30° y el resto pesa poco.

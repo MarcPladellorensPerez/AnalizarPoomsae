@@ -120,3 +120,19 @@ footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 24p
 
 [hidden] { display: none !important; }
 .warn { color: var(--yellow); }
+
+details { margin-top: 12px; font-size: .85rem; color: var(--muted); }
+summary { cursor: pointer; }
+.moves { list-style: none; margin: 0; padding: 0; max-height: 640px; overflow: auto; display: grid; gap: 6px; }
+.moves button {
+  width: 100%; text-align: left; background: var(--bg); border-color: var(--line); border-left: 4px solid var(--accent);
+  display: grid; grid-template-columns: 26px 1fr auto; gap: 2px 8px; padding: 8px 12px;
+}
+.moves .mejorable { border-left-color: var(--yellow); }
+.moves .no { border-left-color: var(--red); }
+.moves button:disabled { opacity: 1; cursor: default; }
+.moves button[aria-current="true"] { background: var(--line); }
+.moves .n { color: var(--muted); }
+.moves small { grid-column: 2 / -1; color: var(--muted); font-size: .8rem; }
+.moves small.issue { color: var(--text); }
+.moves .revisar { border-left-color: #4ea8ff; }
