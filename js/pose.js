@@ -1,5 +1,6 @@
 // Envoltorio de MediaPipe Pose Landmarker (se carga desde CDN, se ejecuta en el navegador).
 import { toWorld } from './analysis.js';
+import { tiles, dedupe, choosePath, Follower, boxOf, bodyScore, motionIn, smooth } from './person.js';
 
 const VERSION = '0.10.14';
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}`;
@@ -8,25 +9,25 @@ const MODEL =
 const TIMEOUT = 15000;
 
 let landmarkerPromise = null;
-let clock = 0; // MediaPipe exige marcas de tiempo estrictamente crecientes
 
 export function getLandmarker() {
   if (!landmarkerPromise) {
     landmarkerPromise = (async () => {
       const { PoseLandmarker, FilesetResolver } = await import(`${CDN}/vision_bundle.mjs`);
       const vision = await FilesetResolver.forVisionTasks(`${CDN}/wasm`);
-      const opts = (delegate) => ({
-        baseOptions: { modelAssetPath: MODEL, delegate },
-        runningMode: 'VIDEO',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.5,
-        minTrackingConfidence: 0.5,
-      });
-      try {
-        return await PoseLandmarker.createFromOptions(vision, opts('GPU'));
-      } catch {
-        return await PoseLandmarker.createFromOptions(vision, opts('CPU'));
-      }
+      const make = async (options) => {
+        const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL, delegate }, ...options });
+        try {
+          return await PoseLandmarker.createFromOptions(vision, opts('GPU'));
+        } catch {
+          return await PoseLandmarker.createFromOptions(vision, opts('CPU'));
+        }
+      };
+      // Uno busca cuerpos en una imagen suelta; el otro sigue a la persona ya localizada.
+      // Solo con el segundo, MediaPipe se queda enganchado a lo primero que ve, sea o no una persona.
+      const finder = await make({ runningMode: 'IMAGE', numPoses: 3, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4 });
+      const tracker = await make({ runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+      return { finder, tracker };
     })().catch((e) => {
       console.error(e);
       landmarkerPromise = null;
@@ -36,17 +37,87 @@ export function getLandmarker() {
   return landmarkerPromise;
 }
 
-/**
- * Detecta la pose en el fotograma actual. `stepMs` es el tiempo transcurrido desde el
- * anterior: MediaPipe lo usa para suavizar. Devuelve { raw, lm } o null, con raw en
- * coordenadas de imagen (para dibujar) y lm en 3D (para analizar).
- */
-export async function detect(source, stepMs = 33) {
+let work = null;
+let clock = 0; // MediaPipe exige marcas de tiempo estrictamente crecientes
+
+/** Herramientas de detección para un vídeo de W×H. Las zonas van en píxeles; raw, en 0..1 de la imagen entera. */
+function detector({ finder, tracker }, W, H, stepMs = 100) {
+  work ??= document.createElement('canvas');
+  const ctx = work.getContext('2d');
+  const crop = (source, zone) => {
+    const k = 512 / Math.max(zone.w, zone.h);
+    work.width = Math.round(zone.w * k);
+    work.height = Math.round(zone.h * k);
+    ctx.fillStyle = '#808080'; // lo que quede fuera de la imagen
+    ctx.fillRect(0, 0, work.width, work.height);
+    if (source) ctx.drawImage(source, -zone.x * k, -zone.y * k, W * k, H * k);
+    return work;
+  };
+  const read = (res, zone) => res.landmarks.map((l, i) => ({
+    raw: l.map((p) => ({ x: (zone.x + p.x * zone.w) / W, y: (zone.y + p.y * zone.h) / H, z: (p.z * zone.w) / W, visibility: p.visibility })),
+    lm: toWorld(res.worldLandmarks[i]),
+  }));
+  const next = () => (clock = Math.max(clock + 1, Math.round(clock + stepMs)));
+  return {
+    detectIn: (source, zone) => read(finder.detect(crop(source, zone)), zone),
+    tracker: {
+      track: (source, zone) => read(tracker.detectForVideo(crop(source, zone), next()), zone),
+      // Una imagen vacía hace que olvide lo que seguía.
+      reset: () => tracker.detectForVideo(crop(null, { x: 0, y: 0, w: 1, h: 1 }), next()),
+    },
+  };
+}
+
+const findAll = (detectIn, source, W, H) => dedupe(tiles(W, H).flatMap((zone) => detectIn(source, zone))
+  .map((p) => ({ box: boxOf(p.raw, W, H), score: bodyScore(p.raw) })));
+
+/** Seguimiento en directo: busca a la persona y, mientras no la pierda, la sigue. */
+export async function liveTracker() {
   const lmk = await getLandmarker();
-  clock += Math.max(1, Math.round(stepMs));
-  const res = lmk.detectForVideo(source, clock);
-  const raw = res.landmarks?.[0], world = res.worldLandmarks?.[0];
-  return raw && world ? { raw, lm: toWorld(world) } : null;
+  let follower = null;
+  return (source) => {
+    const W = source.videoWidth, H = source.videoHeight;
+    if (!follower || follower.W !== W || follower.H !== H) {
+      const d = detector(lmk, W, H, 40);
+      follower = new Follower(d.detectIn, W, H, d.tracker);
+    }
+    if (!follower.box || follower.lost > 8) {
+      const best = findAll(follower.detectIn, source, W, H).filter((c) => c.score > 0.2)
+        .sort((a, b) => b.score * b.box.h - a.score * a.box.h)[0];
+      if (!best) return null;
+      follower.start(best.box);
+    }
+    return follower.step(source);
+  };
+}
+
+const GW = 160, GH = 90, SAMPLES = 9;
+
+/** Encuentra a la persona en varios instantes repartidos por el vídeo: [{ t, box }]. */
+async function locate(video, dur, detectIn, { hint, signal, onProgress }) {
+  const W = video.videoWidth, H = video.videoHeight;
+  const small = Object.assign(document.createElement('canvas'), { width: GW, height: GH });
+  const ctx = small.getContext('2d', { willReadFrequently: true });
+  const times = Array.from({ length: SAMPLES }, (_, i) => (dur * (i + 0.25)) / SAMPLES);
+  if (hint) times.push(Math.min(hint.t, dur * 0.999));
+  times.sort((a, b) => a - b);
+  const samples = [];
+  for (const [i, t] of times.entries()) {
+    await seek(video, t, signal);
+    ctx.drawImage(video, 0, 0, GW, GH);
+    const { data } = ctx.getImageData(0, 0, GW, GH);
+    const gray = Float32Array.from({ length: GW * GH }, (_, k) => (data[k * 4] + data[k * 4 + 1] + data[k * 4 + 2]) / 3);
+    samples.push({ t, gray, found: findAll(detectIn, video, W, H) });
+    onProgress((i + 1) / times.length);
+    await new Promise((r) => setTimeout(r)); // deja respirar a la página
+  }
+  // Fondo: la mediana de cada píxel. Lo que no cambia no puede ser quien hace el poomsae.
+  const background = Float32Array.from({ length: GW * GH }, (_, k) => {
+    const v = samples.map((s) => s.gray[k]).sort((a, b) => a - b);
+    return v[v.length >> 1];
+  });
+  for (const s of samples) for (const c of s.found) c.motion = motionIn(s.gray, background, GW, GH, c.box, W, H);
+  return choosePath(samples, hint && { t: Math.min(hint.t, dur * 0.999), x: hint.x * W, y: hint.y * H });
 }
 
 /** Espera un evento del vídeo; falla si el vídeo da error, se cancela o no responde. */
@@ -76,10 +147,11 @@ const seek = (video, t, signal) => waitFor(video, 'seeked', signal, () => { vide
 /**
  * Recorre un vídeo (URL) a `fps` y extrae la pose. Usa un <video> propio para que
  * reproducir el que se ve en pantalla no estropee el análisis.
+ * `hint` = { t, x, y } (0..1) señala a la persona si la búsqueda automática se equivoca.
  * Devuelve { frames: [{ t, raw, lm }], width, height }.
  */
-export async function extractFromVideo(url, { fps = 10, onProgress, signal } = {}) {
-  await getLandmarker();
+export async function extractFromVideo(url, { fps = 10, onProgress, signal, hint = null } = {}) {
+  const lmk = await getLandmarker();
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
@@ -92,22 +164,29 @@ export async function extractFromVideo(url, { fps = 10, onProgress, signal } = {
     if (!(dur > 0) || !video.videoWidth) throw new Error('El archivo no contiene vídeo.');
     const step = 1 / fps;
 
-    // Pasada previa por el primer segundo: el seguimiento arranca mal y, si no,
-    // los primeros fotogramas saldrían con el esqueleto colapsado.
-    for (let t = 0; t < Math.min(1, dur); t += 0.1) {
-      await seek(video, t, signal);
-      await detect(video, 100);
-    }
+    const W = video.videoWidth, H = video.videoHeight;
+    const { detectIn, tracker } = detector(lmk, W, H, step * 1000);
+    const path = await locate(video, dur, detectIn, { hint, signal, onProgress: (p) => onProgress?.(p * 0.2) });
+    if (!path.length) return { frames: [], width: W, height: H };
 
-    const frames = [];
+    const follower = new Follower(detectIn, W, H, tracker);
+    follower.start(path[0].box);
+    const found = [];
     const total = Math.ceil(dur * fps - 1e-6);
+    let next = 0;
     for (let i = 0; i < total; i++) {
       const t = i * step;
+      // Las muestras ya localizadas corrigen el rumbo si se la ha perdido.
+      while (next < path.length && path[next].t <= t + step / 2) {
+        if (follower.lost > 2) follower.start(path[next].box);
+        next++;
+      }
       await seek(video, t, signal);
-      const pose = await detect(video, step * 1000);
-      if (pose) frames.push({ t, ...pose });
-      onProgress?.((i + 1) / total);
+      const pose = follower.step(video);
+      if (pose) found.push({ t, ...pose });
+      onProgress?.(0.2 + (0.8 * (i + 1)) / total);
     }
+    const frames = smooth(found, step);
     signal?.throwIfAborted();
     return { frames, width: video.videoWidth, height: video.videoHeight };
   } finally {

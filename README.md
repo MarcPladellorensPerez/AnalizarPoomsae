@@ -9,6 +9,7 @@ Web app para analizar poomsae de taekwondo con detección de postura. Funciona e
   - número de patadas y su altura,
   - inclinación y estabilidad del tronco,
   - consejos concretos ("en ap kubi la rodilla delantera está poco flexionada…").
+- **Localizar a la persona**: busca cuerpos por zonas en varios momentos del vídeo, descarta los objetos que no se mueven y sigue a la persona aunque se la vea pequeña. Si se equivoca, se puede señalar a mano sobre el vídeo.
 - **Evaluar por movimientos**: si eliges tu poomsae (Taegeuk 1-8), la app busca cada movimiento en el vídeo y revisa la posición, la dirección, la altura de los brazos y las patadas. Marca los que están bien, los que conviene revisar (medida poco precisa), los que hay que mejorar (y por qué) y los que no encuentra. Pulsa uno para verlo en el vídeo.
 - **Comparar**: compara la ejecución de un alumno con una referencia (el maestro). Alinea los dos vídeos aunque vayan a distinto ritmo (*Dynamic Time Warping*) y da:
   - una puntuación de precisión de 0 a 100, donde 0 equivale a quedarse quieto,
@@ -56,6 +57,7 @@ js/poomsae.js     secuencias de los Taegeuk 1-8 (editables)
 js/movements.js   búsqueda y evaluación de cada movimiento
 js/pose.js        MediaPipe Pose Landmarker (cargado desde CDN) y extracción por fotogramas
 js/sync.js        reproducción sincronizada y esqueletos superpuestos
+js/person.js      localización y seguimiento de la persona dentro de la imagen
 js/draw.js        esqueleto superpuesto y gráfica
 js/app.js         conexión con la interfaz
 tests/            tests de la lógica (Node ≥ 18)

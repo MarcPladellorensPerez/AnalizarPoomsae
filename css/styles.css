@@ -151,3 +151,7 @@ output { font-variant-numeric: tabular-nums; color: var(--yellow); }
   .synced .card { padding: 10px; }
 }
 #c-players { scroll-margin-top: 100px; }
+
+button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; text-decoration: underline; font-size: .85rem; }
+.picking { cursor: crosshair; outline: 3px solid var(--yellow); }
+.picking video { pointer-events: none; }

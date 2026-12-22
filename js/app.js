@@ -1,7 +1,7 @@
 import { summarize, compare, frameFeatures, classifyStance, formatTime, kickLevel, JOINTS } from './analysis.js';
 import { POOMSAE, STANCE_NAMES, DIRECTION_NAMES } from './poomsae.js';
 import { evaluatePoomsae, guessPoomsae } from './movements.js';
-import { getLandmarker, detect, extractFromVideo, serializeFrames, deserializeFrames } from './pose.js';
+import { getLandmarker, liveTracker, extractFromVideo, serializeFrames, deserializeFrames } from './pose.js';
 import { SyncPlayer } from './sync.js';
 import { attachOverlay, drawPose, drawCurve, badLandmarks, nearestIndex } from './draw.js';
 
@@ -153,6 +153,8 @@ $('a-file').addEventListener('change', (e) => {
   state.analyze = { name: file.name, url: URL.createObjectURL(file) };
   setPlayer(aVideo, $('a-player'), state.analyze.url);
   $('a-results').hidden = $('a-moves').hidden = true;
+  setPicking(false);
+  $('a-pick').hidden = false;
   status('');
   updateButtons();
 });
@@ -201,13 +203,15 @@ $('m-list').addEventListener('click', (e) => {
   $('a-player').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 });
 
-$('a-run').addEventListener('click', () => {
+$('a-run').addEventListener('click', () => analyze());
+
+function analyze() {
   const src = state.analyze;
   // Las paradas entre técnicas son breves: por debajo de 10 fotogramas/s se pierden.
   const fps = Math.max(Number($('a-fps').value), $('a-poomsae').value ? 10 : 0);
   return runJob('a', async (signal, onProgress) => {
-    status('Analizando el vídeo fotograma a fotograma…');
-    const { frames, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal });
+    status('Buscando a la persona y analizando el vídeo…');
+    const { frames, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal, hint: src.hint });
     if (frames.length < 3) throw new Error('No se ha detectado a ninguna persona. Prueba con un vídeo donde se vea todo el cuerpo.');
     // Objeto nuevo: si «Comparar» usa el análisis anterior, no se modifica.
     state.analyze = { ...src, frames, width, height };
@@ -226,8 +230,36 @@ $('a-run').addEventListener('click', () => {
     $('a-results').hidden = false;
     renderMoves();
     renderA();
+    $('a-pick').hidden = false;
     status(`Listo: ${frames.length} fotogramas con postura detectada.`);
   });
+}
+
+// Si se ha seguido a quien no era, se puede señalar a la persona sobre el vídeo.
+let picking = false;
+function setPicking(on) {
+  picking = on;
+  $('a-player').classList.toggle('picking', on);
+  aVideo.controls = !on;
+  $('a-pick').textContent = on ? 'Cancelar selección' : '¿No sigue a la persona correcta? Señálala';
+  if (on) {
+    aVideo.pause();
+    status('Pulsa sobre la persona en el vídeo.');
+    $('a-player').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+$('a-pick').addEventListener('click', () => { setPicking(!picking); if (!picking) status(''); });
+$('a-player').addEventListener('click', (e) => {
+  if (!picking || job) return;
+  e.preventDefault();
+  // El vídeo puede tener franjas negras a los lados: hay que descontarlas.
+  const r = aVideo.getBoundingClientRect(), k = Math.min(r.width / aVideo.videoWidth, r.height / aVideo.videoHeight);
+  const x = (e.clientX - r.left - r.width / 2) / (aVideo.videoWidth * k) + 0.5;
+  const y = (e.clientY - r.top - r.height / 2) / (aVideo.videoHeight * k) + 0.5;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  setPicking(false);
+  state.analyze = { ...state.analyze, frames: null, hint: { t: aVideo.currentTime, x, y } };
+  analyze();
 });
 
 $('a-timeline').addEventListener('click', (e) => {
@@ -464,7 +496,7 @@ function stopCamera() {
 }
 
 async function liveLoop(mine) {
-  let last = performance.now();
+  const track = await liveTracker();
   while (mine === session) {
     if (lVideo.readyState >= 2 && lVideo.videoWidth) {
       // El tamaño cambia al girar el móvil.
@@ -473,8 +505,7 @@ async function liveLoop(mine) {
         lCanvas.height = lVideo.videoHeight;
       }
       const now = performance.now();
-      const pose = await detect(lVideo, now - last);
-      last = now;
+      const pose = track(lVideo);
       if (mine !== session) return;
       drawPose(lCtx, pose?.raw);
       const f = pose && frameFeatures(pose.lm);

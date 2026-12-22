@@ -98,9 +98,15 @@ export function findEvents(frames) {
       yaw: wrap(circularMean(fr.slice(a, b + 1).map((f) => facing(f.lm))) - yaw0),
     };
   });
-  // La primera parada suele ser el saludo o junbi seogi: no es un movimiento.
-  const [h0] = holds;
-  if (holds.length > 1 && h0.w < 0.7 && h0.b > 145 && Math.abs(h0.yaw) < 30 && !(h0.arm > 0.7)) holds.shift();
+  // Antes de empezar hay saludo y junbi seogi: paradas de pie y de frente que no son
+  // movimientos. La última marca hacia dónde mira la persona al empezar.
+  let ready = 0;
+  while (ready < holds.length - 1 && holds[ready].w < 0.75 && !(holds[ready].b < 140) && Math.abs(holds[ready].yaw) < 35 && !(holds[ready].arm > 0.75)) ready++;
+  if (ready) {
+    const front = holds[ready - 1].yaw;
+    holds.splice(0, ready);
+    for (const h of holds) h.yaw = wrap(h.yaw - front);
+  }
   return { holds, kicks };
 }
 

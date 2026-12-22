@@ -75,3 +75,12 @@ test('un fallo de piernas hacia la cámara queda por revisar; de lado, por mejor
   assert.equal(side.status, 'mejorable');
   assert.ok(front.score > side.score);
 });
+
+test('el saludo inicial no se cuenta como movimientos', () => {
+  const T1 = POOMSAE['Taegeuk 1 (Il Jang)'];
+  const plain = perform(T1, { fps: 10 });
+  // Cinco segundos de pie antes de empezar, como en un vídeo real.
+  const still = Array.from({ length: 50 }, (_, i) => ({ ...plain[0], t: i / 10 }));
+  const r = evaluatePoomsae([...still, ...plain.map((f) => ({ ...f, t: f.t + 5 }))], T1);
+  assert.ok(r.score > 90, `nota ${r.score}`);
+});
