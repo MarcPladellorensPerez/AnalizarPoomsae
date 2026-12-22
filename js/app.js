@@ -2,6 +2,7 @@ import { summarize, compare, frameFeatures, classifyStance, formatTime, kickLeve
 import { POOMSAE, STANCE_NAMES, DIRECTION_NAMES } from './poomsae.js';
 import { evaluatePoomsae, guessPoomsae } from './movements.js';
 import { getLandmarker, detect, extractFromVideo, serializeFrames, deserializeFrames } from './pose.js';
+import { SyncPlayer } from './sync.js';
 import { attachOverlay, drawPose, drawCurve, badLandmarks, nearestIndex } from './draw.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,7 @@ function showTab(name) {
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
   document.querySelectorAll('.tab').forEach((s) => (s.hidden = s.id !== `tab-${name}`));
   if (name !== 'camara') stopCamera();
+  if (name !== 'comparar') sync?.pause();
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
@@ -250,10 +252,64 @@ $('a-use-ref').addEventListener('click', () => {
 const refVideo = $('c-ref-video');
 const stuVideo = $('c-stu-video');
 const renderRef = attachOverlay(refVideo, $('c-ref-canvas'), () => state.ref?.frames);
-const renderStu = attachOverlay(stuVideo, $('c-stu-canvas'), () => state.stu?.frames, (t) => {
+const badAt = (t) => {
   const curve = state.result?.curve;
   const i = curve ? nearestIndex(curve, t) : -1;
   return i >= 0 ? badLandmarks(curve[i].diffs) : new Set();
+};
+const renderStu = attachOverlay(stuVideo, $('c-stu-canvas'), () => state.stu?.frames, badAt);
+
+// Vista sincronizada: existe solo mientras hay un resultado. Los vídeos pierden sus
+// controles propios para que no se desajusten uno del otro.
+let sync = null;
+
+function openSync(result) {
+  closeSync();
+  $('c-sync').hidden = false;
+  $('c-players').classList.add('synced');
+  refVideo.controls = stuVideo.controls = false;
+  let lastCurve = 0;
+  sync = new SyncPlayer({
+    ref: { frames: state.ref.frames, video: state.ref.url ? refVideo : null },
+    stu: { frames: state.stu.frames, video: state.stu.url ? stuVideo : null },
+    curve: result.curve,
+    canvas: $('s-canvas'),
+    getBad: badAt,
+    onTick: (t, playing) => {
+      $('s-seek').value = t;
+      $('s-time').textContent = `${t.toFixed(1)} s`;
+      $('s-play').textContent = playing ? '⏸ Pausa' : '▶ Reproducir';
+      if (playing && performance.now() - lastCurve < 100) return;
+      lastCurve = performance.now();
+      redrawCurve(t);
+    },
+  });
+  $('s-seek').min = sync.start;
+  $('s-seek').max = sync.end;
+  $('s-seek').value = sync.t;
+  $('s-loop').checked = false;
+  sync.setSpeed(Number($('s-speed').value));
+  sync.setView(Number($('s-view').value));
+}
+
+function closeSync() {
+  sync?.pause();
+  sync = null;
+  $('c-sync').hidden = true;
+  $('c-players').classList.remove('synced');
+  for (const v of [refVideo, stuVideo]) { v.controls = true; v.playbackRate = 1; }
+}
+
+$('s-play').addEventListener('click', () => (sync.playing ? sync.pause() : sync.play()));
+for (const [id, d] of [['s-back', -0.1], ['s-next', 0.1]]) {
+  $(id).addEventListener('click', () => { sync.pause(); sync.seek(sync.t + d); });
+}
+$('s-seek').addEventListener('input', (e) => { sync.pause(); sync.seek(Number(e.target.value)); });
+$('s-speed').addEventListener('change', (e) => sync.setSpeed(Number(e.target.value)));
+$('s-loop').addEventListener('change', (e) => sync.setLoop(e.target.checked));
+$('s-view').addEventListener('input', (e) => {
+  $('s-angle').textContent = `${e.target.value}°`;
+  sync.setView(Number(e.target.value));
 });
 
 /** Cambia la referencia ('ref') o el alumno ('stu') y descarta los resultados anteriores. */
@@ -261,6 +317,7 @@ function setSource(which, source, info) {
   cancelJob();
   const old = state[which];
   if (old?.url && old.url !== source.url && old.url !== state.analyze?.url) URL.revokeObjectURL(old.url);
+  closeSync();
   state[which] = source;
   state.result = null;
   $('c-results').hidden = true;
@@ -305,6 +362,7 @@ $('c-run').addEventListener('click', () => {
     if (signal.aborted) throw new DOMException('Cancelado', 'AbortError');
     state.result = compare(ref.frames, stu.frames);
     renderComparison(state.result);
+    openSync(state.result);
     if (ref.url) renderRef();
     if (stu.url) renderStu();
     status('');
@@ -337,9 +395,9 @@ function redrawCurve(cursor = null) {
 }
 
 function seekBoth(t, refT) {
-  if (state.stu?.url) stuVideo.currentTime = t;
-  if (state.ref?.url && Number.isFinite(refT)) refVideo.currentTime = refT;
-  redrawCurve(t);
+  sync?.pause();
+  sync?.seek(t, refT);
+  $('c-players').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 $('c-moments').addEventListener('click', (e) => {
@@ -355,8 +413,7 @@ $('c-curve').addEventListener('click', (e) => {
   seekBoth(c.t, c.refT);
 });
 
-stuVideo.addEventListener('timeupdate', () => state.result && redrawCurve(stuVideo.currentTime));
-window.addEventListener('resize', () => redrawCurve());
+window.addEventListener('resize', () => sync?.draw());
 
 // ---------- CÁMARA ----------
 const lVideo = $('l-video');

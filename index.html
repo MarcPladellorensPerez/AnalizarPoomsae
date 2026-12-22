@@ -89,7 +89,7 @@
 
     <!-- COMPARAR -->
     <section id="tab-comparar" class="tab" role="tabpanel" hidden>
-      <div class="grid two">
+      <div class="grid two" id="c-players">
         <div class="card">
           <h2>Referencia (maestro)</h2>
           <p class="hint">Un vídeo del poomsae bien ejecutado, o un archivo .json guardado antes.</p>
@@ -111,6 +111,31 @@
           <div class="player" id="c-stu-player" hidden>
             <video id="c-stu-video" controls playsinline muted></video>
             <canvas id="c-stu-canvas"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="card" id="c-sync" hidden>
+        <h2>Maestro y alumno a la vez</h2>
+        <div class="sync">
+          <div>
+            <canvas id="s-canvas" role="img" aria-label="Esqueletos del maestro y del alumno superpuestos"></canvas>
+            <div class="legend"><span><i style="background:#4ea8ff"></i>Maestro</span><span><i style="background:#38e8a1"></i>Alumno</span><span><i style="background:#ff4d6d"></i>Diferencia grande</span></div>
+          </div>
+          <div class="sync-controls">
+            <div class="row">
+              <button id="s-play" class="primary">▶ Reproducir</button>
+              <button id="s-back" aria-label="Retroceder un paso">◀ Paso</button>
+              <button id="s-next" aria-label="Avanzar un paso">Paso ▶</button>
+            </div>
+            <label>Momento <output id="s-time"></output>
+              <input type="range" id="s-seek" step="0.05" /></label>
+            <label class="small">Velocidad
+              <select id="s-speed"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="0.75">0,75×</option><option value="1" selected>1×</option></select>
+            </label>
+            <label class="small"><input type="checkbox" id="s-loop" /> Repetir 2 segundos alrededor de este momento</label>
+            <label>Girar la vista de los esqueletos <output id="s-angle">0°</output>
+              <input type="range" id="s-view" min="-180" max="180" step="5" value="0" /></label>
+            <p class="hint">El maestro se adapta a tu ritmo para que veáis siempre el mismo movimiento.</p>
           </div>
         </div>
       </div>

@@ -67,8 +67,10 @@ export function attachOverlay(video, canvas, getFrames, getBad = () => new Set()
     const i = nearestIndex(frames, video.currentTime);
     drawPose(ctx, i >= 0 ? frames[i].raw : null, { bad: i >= 0 ? getBad(frames[i].t) : new Set() });
   };
-  const loop = () => { render(); if (!video.paused && !video.ended) requestAnimationFrame(loop); };
-  video.addEventListener('play', () => requestAnimationFrame(loop));
+  let raf = 0;
+  const loop = () => { render(); if (!video.paused && !video.ended) raf = requestAnimationFrame(loop); };
+  // Un solo bucle, aunque el vídeo se pare y arranque muchas veces seguidas.
+  video.addEventListener('play', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); });
   video.addEventListener('seeked', render);
   video.addEventListener('loadeddata', render);
   return render;

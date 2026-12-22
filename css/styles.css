@@ -136,3 +136,18 @@ summary { cursor: pointer; }
 .moves small { grid-column: 2 / -1; color: var(--muted); font-size: .8rem; }
 .moves small.issue { color: var(--text); }
 .moves .revisar { border-left-color: #4ea8ff; }
+
+.sync { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+#s-canvas { width: 100%; height: 340px; display: block; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.sync-controls { display: grid; gap: 12px; align-content: start; }
+.sync-controls .row { margin: 0; }
+.sync-controls input[type="range"] { width: 100%; accent-color: var(--accent); }
+output { font-variant-numeric: tabular-nums; color: var(--yellow); }
+.synced .player video { max-height: 38vh; }
+.synced .hint { display: none; }
+@media (max-width: 700px) {
+  .sync { grid-template-columns: minmax(0, 1fr); }
+  .grid.two.synced { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .synced .card { padding: 10px; }
+}
+#c-players { scroll-margin-top: 100px; }

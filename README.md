@@ -16,6 +16,7 @@ Web app para analizar poomsae de taekwondo con detección de postura. Funciona e
   - la puntuación de cada articulación (rodillas, caderas, codos, hombros),
   - los tramos de la referencia que faltan,
   - los momentos con más error, con el texto de la corrección. Las articulaciones mal colocadas se marcan en rojo sobre el vídeo.
+  - Maestro y alumno se reproducen a la vez y en el mismo movimiento, con cámara lenta, avance paso a paso, repetición de un tramo y los dos esqueletos superpuestos en 3D (se puede girar la vista).
   - La referencia se puede guardar como `.json` y reutilizar.
 - **Cámara**: análisis en directo con la webcam (posición y ángulos en tiempo real). Puedes grabar y comparar con la referencia.
 
@@ -54,6 +55,7 @@ js/analysis.js    lógica pura: ángulos, posiciones, patadas, DTW, puntuación 
 js/poomsae.js     secuencias de los Taegeuk 1-8 (editables)
 js/movements.js   búsqueda y evaluación de cada movimiento
 js/pose.js        MediaPipe Pose Landmarker (cargado desde CDN) y extracción por fotogramas
+js/sync.js        reproducción sincronizada y esqueletos superpuestos
 js/draw.js        esqueleto superpuesto y gráfica
 js/app.js         conexión con la interfaz
 tests/            tests de la lógica (Node ≥ 18)

@@ -398,15 +398,17 @@ export function compare(ref, student, { maxMoments = 5, minGap = 1.5 } = {}) {
   // Cuenta tanto el error medio como el de una sola articulación (a mitad de peso).
   const smooth = curve.map((c, idx) => {
     const win = curve.slice(Math.max(0, idx - 2), idx + 3);
-    const perJoint = JOINTS.map((_, k) => mean(win.map((x) => x.diffs[k]).filter(Number.isFinite)));
-    const diff = mean(win.map((x) => x.diff));
+    // Mediana: un pico de un solo fotograma (típico al girar) no es un error.
+    const perJoint = JOINTS.map((_, k) => median(win.map((x) => x.diffs[k]).filter(Number.isFinite)));
+    const diff = median(win.map((x) => x.diff));
     return { idx, diff, val: Math.max(diff, Math.max(...perJoint.filter(Number.isFinite), 0) / 2) };
   });
   smooth.sort((a, b) => b.val - a.val);
   const moments = [];
   for (const s of smooth) {
     if (moments.length >= maxMoments || s.val < 10) break;
-    const c = curve[s.idx];
+    // El fotograma más representativo de la ventana: el de más error.
+    const c = curve.slice(Math.max(0, s.idx - 2), s.idx + 3).reduce((a, b) => (b.diff > a.diff ? b : a));
     if (moments.some((m) => Math.abs(m.t - c.t) < minGap)) continue;
     let worst = -1, worstVal = -1;
     c.diffs.forEach((d, k) => { if (Number.isFinite(d) && d > worstVal) { worstVal = d; worst = k; } });
