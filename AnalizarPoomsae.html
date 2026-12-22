@@ -1,0 +1,2071 @@
+<!DOCTYPE html>
+<!-- Archivo generado con "npm run build". No lo edites: cambia index.html, css/ o js/. -->
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AnalizarPoomsae</title>
+  <meta name="description" content="Analiza tu poomsae de taekwondo con detección de postura: posiciones, patadas, estabilidad y comparación con una referencia." />
+  <style>
+:root {
+  --bg: #0d1017;
+  --card: #151a24;
+  --line: #262d3d;
+  --text: #e8ecf4;
+  --muted: #8b93a7;
+  --accent: #38e8a1;
+  --red: #ff4d6d;
+  --yellow: #ffd166;
+  --radius: 14px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+h1, h2, h3 { margin: 0 0 .4em; line-height: 1.2; }
+h1 { font-size: 1.25rem; }
+h2 { font-size: 1.05rem; }
+h3 { font-size: .9rem; margin-top: 1.2em; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.hint { color: var(--muted); font-size: .85rem; margin: .2em 0 .8em; text-transform: none; letter-spacing: 0; }
+
+.top {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+  padding: 16px 20px; border-bottom: 1px solid var(--line); position: sticky; top: 0;
+  background: rgba(13,16,23,.92); backdrop-filter: blur(8px); z-index: 5;
+}
+.brand { display: flex; gap: 12px; align-items: center; }
+.brand p { margin: 0; color: var(--muted); font-size: .8rem; }
+.logo {
+  width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #1f6feb, #d7263d); font-weight: 700; font-size: 1.2rem;
+}
+.tabs { display: flex; gap: 4px; background: var(--card); padding: 4px; border-radius: 10px; }
+.tabs button { background: transparent; border: 0; }
+.tabs button[aria-selected="true"] { background: var(--line); color: var(--text); }
+
+main { max-width: 1200px; margin: 0 auto; padding: 20px; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.grid.two { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; }
+.card.center { text-align: center; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+
+button, .file span, select {
+  font: inherit; color: var(--text); background: var(--line); border: 1px solid #333c50;
+  padding: 8px 14px; border-radius: 9px; cursor: pointer;
+}
+button:hover:not(:disabled), .file span:hover { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); color: #062317; border-color: var(--accent); font-weight: 600; }
+.file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.file span { display: inline-block; }
+.file input:focus-visible + span { outline: 2px solid var(--accent); }
+.small { font-size: .85rem; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+select { padding: 4px 8px; }
+progress { width: 100%; margin-top: 12px; accent-color: var(--accent); }
+
+.player { position: relative; margin-top: 12px; border-radius: 10px; overflow: hidden; background: #000; }
+.player video { display: block; width: 100%; height: auto; max-height: 70vh; }
+.player canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.player.live video, .player.live canvas { transform: scaleX(-1); }
+.player.live { min-height: 240px; }
+.live-badge {
+  position: absolute; left: 10px; top: 10px; padding: 4px 10px; border-radius: 999px;
+  background: rgba(0,0,0,.65); font-weight: 600; font-size: .9rem;
+}
+.live-badge.rec::before { content: "● "; color: var(--red); }
+
+.status {
+  max-width: 1200px; margin: 12px auto 0; padding: 10px 16px; border-radius: 10px;
+  background: #1c2433; border: 1px solid var(--line);
+}
+.status.error { border-color: var(--red); color: #ffc2cc; }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.kpi { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+.kpi b { display: block; font-size: 1.3rem; }
+.kpi span { color: var(--muted); font-size: .78rem; }
+
+.bars { display: grid; gap: 6px; }
+.bar { display: grid; grid-template-columns: 170px 1fr 44px; gap: 8px; align-items: center; font-size: .85rem; }
+.bar .track { height: 10px; background: var(--bg); border-radius: 99px; overflow: hidden; }
+.bar .fill { height: 100%; background: var(--accent); border-radius: 99px; }
+.bar .fill.mid { background: var(--yellow); }
+.bar .fill.low { background: var(--red); }
+.bar em { font-style: normal; text-align: right; color: var(--muted); }
+
+.timeline { display: flex; height: 26px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.timeline div { min-width: 2px; cursor: pointer; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; font-size: .78rem; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+
+.tips { padding-left: 1.2em; margin: 0; }
+.tips li { margin: .35em 0; }
+
+.score-row { display: flex; gap: 18px; align-items: center; }
+.score {
+  width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 2rem; font-weight: 700; border: 6px solid var(--accent); flex: none;
+}
+.curve { width: 100%; height: 160px; display: block; cursor: crosshair; }
+.moments { padding-left: 1.2em; margin: 0; }
+.moments li { margin: .4em 0; cursor: pointer; }
+.moments li:hover { color: var(--accent); }
+.moments time { font-weight: 600; color: var(--yellow); margin-right: 6px; }
+
+.angles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: .9rem; }
+.angles div { background: var(--bg); padding: 6px 10px; border-radius: 8px; display: flex; justify-content: space-between; }
+.angles b { font-variant-numeric: tabular-nums; }
+
+footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 24px; }
+
+@media (max-width: 560px) {
+  .bar { grid-template-columns: 120px 1fr 40px; }
+  main { padding: 12px; }
+}
+
+[hidden] { display: none !important; }
+.warn { color: var(--yellow); }
+
+details { margin-top: 12px; font-size: .85rem; color: var(--muted); }
+summary { cursor: pointer; }
+.moves { list-style: none; margin: 0; padding: 0; max-height: 640px; overflow: auto; display: grid; gap: 6px; }
+.moves button {
+  width: 100%; text-align: left; background: var(--bg); border-color: var(--line); border-left: 4px solid var(--accent);
+  display: grid; grid-template-columns: 26px 1fr auto; gap: 2px 8px; padding: 8px 12px;
+}
+.moves .mejorable { border-left-color: var(--yellow); }
+.moves .no { border-left-color: var(--red); }
+.moves button:disabled { opacity: 1; cursor: default; }
+.moves button[aria-current="true"] { background: var(--line); }
+.moves .n { color: var(--muted); }
+.moves small { grid-column: 2 / -1; color: var(--muted); font-size: .8rem; }
+.moves small.issue { color: var(--text); }
+.moves .revisar { border-left-color: #4ea8ff; }
+
+.sync { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+#s-canvas { width: 100%; height: 340px; display: block; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.sync-controls { display: grid; gap: 12px; align-content: start; }
+.sync-controls .row { margin: 0; }
+.sync-controls input[type="range"] { width: 100%; accent-color: var(--accent); }
+output { font-variant-numeric: tabular-nums; color: var(--yellow); }
+.synced .player video { max-height: 38vh; }
+.synced .hint { display: none; }
+@media (max-width: 700px) {
+  .sync { grid-template-columns: minmax(0, 1fr); }
+  .grid.two.synced { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .synced .card { padding: 10px; }
+}
+#c-players { scroll-margin-top: 100px; }
+</style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">태</span>
+      <div>
+        <h1>AnalizarPoomsae</h1>
+        <p>Análisis de poomsae con detección de postura, todo en tu navegador</p>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="analizar" aria-selected="true">Analizar</button>
+      <button role="tab" data-tab="comparar" aria-selected="false">Comparar</button>
+      <button role="tab" data-tab="camara" aria-selected="false">Cámara</button>
+    </nav>
+  </header>
+
+  <div id="status" class="status" role="status" hidden></div>
+
+  <main>
+    <!-- ANALIZAR -->
+    <section id="tab-analizar" class="tab" role="tabpanel">
+      <div class="grid">
+        <div class="card">
+          <h2>1. Sube tu vídeo</h2>
+          <p class="hint">Graba el poomsae completo con todo el cuerpo visible y la cámara fija.</p>
+          <label class="file">
+            <input type="file" accept="video/*" id="a-file" />
+            <span>Elegir vídeo</span>
+          </label>
+          <div class="player" id="a-player" hidden>
+            <video id="a-video" controls playsinline muted></video>
+            <canvas id="a-canvas"></canvas>
+          </div>
+          <div class="row">
+            <label class="small">Poomsae
+              <select id="a-poomsae"><option value="">Sin elegir (análisis general)</option></select>
+            </label>
+            <label class="small">Fotogramas por segundo
+              <select id="a-fps"><option>5</option><option selected>10</option><option>15</option></select>
+            </label>
+            <button id="a-run" class="primary" disabled>Analizar</button>
+            <button id="a-cancel" hidden>Cancelar</button>
+          </div>
+          <progress id="a-progress" max="1" value="0" hidden></progress>
+          <details id="a-sequence" hidden>
+            <summary>Ver la secuencia que se va a evaluar</summary>
+            <ol></ol>
+          </details>
+        </div>
+
+        <div class="card" id="a-moves" hidden>
+          <div class="score-row">
+            <div class="score" id="m-score">–</div>
+            <div>
+              <h2 id="m-title"></h2>
+              <p id="m-summary" class="hint"></p>
+            </div>
+          </div>
+          <p id="m-warning" class="warn" hidden></p>
+          <h3>Movimiento a movimiento <span class="hint">(pulsa para verlo en el vídeo)</span></h3>
+          <ol id="m-list" class="moves"></ol>
+        </div>
+
+        <div class="card" id="a-results" hidden>
+          <h2>2. Resultados</h2>
+          <div class="kpis" id="a-kpis"></div>
+          <h3>Posiciones detectadas</h3>
+          <div id="a-stances" class="bars"></div>
+          <h3>Línea de tiempo</h3>
+          <div id="a-timeline" class="timeline"></div>
+          <h3>Consejos</h3>
+          <ul id="a-tips" class="tips"></ul>
+          <div class="row">
+            <button id="a-save-ref">Guardar como referencia (.json)</button>
+            <button id="a-use-ref">Usar como referencia en «Comparar»</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COMPARAR -->
+    <section id="tab-comparar" class="tab" role="tabpanel" hidden>
+      <div class="grid two" id="c-players">
+        <div class="card">
+          <h2>Referencia (maestro)</h2>
+          <p class="hint">Un vídeo del poomsae bien ejecutado, o un archivo .json guardado antes.</p>
+          <div class="row">
+            <label class="file"><input type="file" accept="video/*" id="c-ref-file" /><span>Vídeo</span></label>
+            <label class="file"><input type="file" accept=".json,application/json" id="c-ref-json" /><span>Referencia .json</span></label>
+          </div>
+          <p id="c-ref-info" class="hint"></p>
+          <div class="player" id="c-ref-player" hidden>
+            <video id="c-ref-video" controls playsinline muted></video>
+            <canvas id="c-ref-canvas"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Alumno</h2>
+          <p class="hint">El mismo poomsae, grabado desde un ángulo parecido.</p>
+          <label class="file"><input type="file" accept="video/*" id="c-stu-file" /><span>Vídeo</span></label>
+          <p id="c-stu-info" class="hint"></p>
+          <div class="player" id="c-stu-player" hidden>
+            <video id="c-stu-video" controls playsinline muted></video>
+            <canvas id="c-stu-canvas"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="card" id="c-sync" hidden>
+        <h2>Maestro y alumno a la vez</h2>
+        <div class="sync">
+          <div>
+            <canvas id="s-canvas" role="img" aria-label="Esqueletos del maestro y del alumno superpuestos"></canvas>
+            <div class="legend"><span><i style="background:#4ea8ff"></i>Maestro</span><span><i style="background:#38e8a1"></i>Alumno</span><span><i style="background:#ff4d6d"></i>Diferencia grande</span></div>
+          </div>
+          <div class="sync-controls">
+            <div class="row">
+              <button id="s-play" class="primary">▶ Reproducir</button>
+              <button id="s-back" aria-label="Retroceder un paso">◀ Paso</button>
+              <button id="s-next" aria-label="Avanzar un paso">Paso ▶</button>
+            </div>
+            <label>Momento <output id="s-time"></output>
+              <input type="range" id="s-seek" step="0.05" /></label>
+            <label class="small">Velocidad
+              <select id="s-speed"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="0.75">0,75×</option><option value="1" selected>1×</option></select>
+            </label>
+            <label class="small"><input type="checkbox" id="s-loop" /> Repetir 2 segundos alrededor de este momento</label>
+            <label>Girar la vista de los esqueletos <output id="s-angle">0°</output>
+              <input type="range" id="s-view" min="-180" max="180" step="5" value="0" /></label>
+            <p class="hint">El maestro se adapta a tu ritmo para que veáis siempre el mismo movimiento.</p>
+          </div>
+        </div>
+      </div>
+      <div class="card center">
+        <button id="c-run" class="primary" disabled>Comparar</button>
+        <button id="c-cancel" hidden>Cancelar</button>
+        <progress id="c-progress" max="1" value="0" hidden></progress>
+      </div>
+      <div class="card" id="c-results" hidden>
+        <div class="score-row">
+          <div class="score" id="c-score">–</div>
+          <div>
+            <h2>Puntuación de precisión</h2>
+            <p id="c-summary" class="hint"></p>
+          </div>
+        </div>
+        <h3>Similitud a lo largo del poomsae <span class="hint">(clic para ir a ese momento)</span></h3>
+        <canvas id="c-curve" class="curve"></canvas>
+        <div class="grid two">
+          <div>
+            <h3>Por articulación</h3>
+            <div id="c-joints" class="bars"></div>
+          </div>
+          <div>
+            <h3>Momentos a corregir</h3>
+            <ol id="c-moments" class="moments"></ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CÁMARA -->
+    <section id="tab-camara" class="tab" role="tabpanel" hidden>
+      <div class="grid">
+        <div class="card">
+          <h2>Análisis en directo</h2>
+          <p class="hint">Colócate a 3-4 metros para que se vea todo el cuerpo.</p>
+          <div class="player live">
+            <video id="l-video" playsinline muted></video>
+            <canvas id="l-canvas"></canvas>
+            <div class="live-badge" id="l-stance">—</div>
+          </div>
+          <div class="row">
+            <button id="l-start" class="primary">Encender cámara</button>
+            <button id="l-rec" disabled>● Grabar</button>
+            <button id="l-stop" disabled>Apagar</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Ángulos</h2>
+          <div id="l-angles" class="angles"></div>
+          <div id="l-results" hidden>
+            <h3>Resumen de la grabación</h3>
+            <div class="kpis" id="l-kpis"></div>
+            <ul id="l-tips" class="tips"></ul>
+            <div class="row">
+              <button id="l-to-stu">Comparar con la referencia</button>
+              <button id="l-to-ref">Usar como referencia</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Los vídeos no salen de tu dispositivo. Detección de postura: MediaPipe Pose. Las posiciones se estiman con una sola cámara y son orientativas.
+  </footer>
+
+  <script>
+(() => {
+  // js/analysis.js
+  var LM = {
+    NOSE: 0,
+    L_SHOULDER: 11,
+    R_SHOULDER: 12,
+    L_ELBOW: 13,
+    R_ELBOW: 14,
+    L_WRIST: 15,
+    R_WRIST: 16,
+    L_HIP: 23,
+    R_HIP: 24,
+    L_KNEE: 25,
+    R_KNEE: 26,
+    L_ANKLE: 27,
+    R_ANKLE: 28
+  };
+  var CONNECTIONS = [
+    [11, 12],
+    [11, 13],
+    [13, 15],
+    [12, 14],
+    [14, 16],
+    [11, 23],
+    [12, 24],
+    [23, 24],
+    [23, 25],
+    [25, 27],
+    [24, 26],
+    [26, 28],
+    [27, 31],
+    [28, 32],
+    [27, 29],
+    [28, 30]
+  ];
+  var JOINTS = [
+    { key: "rodillaIzq", g: "f", name: "rodilla izquierda", pts: [LM.L_HIP, LM.L_KNEE, LM.L_ANKLE] },
+    { key: "rodillaDer", g: "f", name: "rodilla derecha", pts: [LM.R_HIP, LM.R_KNEE, LM.R_ANKLE] },
+    { key: "caderaIzq", g: "f", name: "cadera izquierda", pts: [LM.L_SHOULDER, LM.L_HIP, LM.L_KNEE] },
+    { key: "caderaDer", g: "f", name: "cadera derecha", pts: [LM.R_SHOULDER, LM.R_HIP, LM.R_KNEE] },
+    { key: "codoIzq", g: "m", name: "codo izquierdo", pts: [LM.L_SHOULDER, LM.L_ELBOW, LM.L_WRIST] },
+    { key: "codoDer", g: "m", name: "codo derecho", pts: [LM.R_SHOULDER, LM.R_ELBOW, LM.R_WRIST] },
+    { key: "hombroIzq", g: "m", name: "hombro izquierdo", pts: [LM.L_HIP, LM.L_SHOULDER, LM.L_ELBOW] },
+    { key: "hombroDer", g: "m", name: "hombro derecho", pts: [LM.R_HIP, LM.R_SHOULDER, LM.R_ELBOW] }
+  ];
+  var MIN_VISIBILITY = 0.3;
+  var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  var Z = (p) => p.z ?? 0;
+  var mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (Z(a) + Z(b)) / 2 });
+  var dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, Z(a) - Z(b));
+  function angle(a, b, c) {
+    const v1 = [a.x - b.x, a.y - b.y, Z(a) - Z(b)];
+    const v2 = [c.x - b.x, c.y - b.y, Z(c) - Z(b)];
+    const n1 = Math.hypot(...v1), n2 = Math.hypot(...v2);
+    if (n1 === 0 || n2 === 0) return NaN;
+    const cos = clamp((v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]) / (n1 * n2), -1, 1);
+    return Math.acos(cos) * 180 / Math.PI;
+  }
+  function toWorld(landmarks) {
+    return landmarks.map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0, v: p.visibility ?? 1 }));
+  }
+  var LEGS = [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE];
+  var visible = (lm, ...idx) => idx.every((i) => lm[i] && lm[i].v >= MIN_VISIBILITY);
+  var legsVisible = (lm) => visible(lm, ...LEGS);
+  function frameFeatures(lm) {
+    const f = {};
+    for (const j of JOINTS) {
+      f[j.key] = visible(lm, ...j.pts) ? angle(lm[j.pts[0]], lm[j.pts[1]], lm[j.pts[2]]) : NaN;
+    }
+    const sh = mid(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]);
+    const hip = mid(lm[LM.L_HIP], lm[LM.R_HIP]);
+    const torso = dist(sh, hip) || 1e-6;
+    f.torso = torso;
+    f.anchura = dist(lm[LM.L_ANKLE], lm[LM.R_ANKLE]) / torso;
+    f.inclinacion = Math.atan2(Math.hypot(sh.x - hip.x, sh.z - hip.z), Math.abs(hip.y - sh.y)) * 180 / Math.PI;
+    const highestAnkleY = Math.min(lm[LM.L_ANKLE].y, lm[LM.R_ANKLE].y);
+    f.alturaPatada = (hip.y - highestAnkleY) / torso;
+    f.pieLevantado = Math.abs(lm[LM.L_ANKLE].y - lm[LM.R_ANKLE].y) / torso;
+    const feetMid = mid(lm[LM.L_ANKLE], lm[LM.R_ANKLE]);
+    f.desequilibrio = Math.hypot(hip.x - feetMid.x, hip.z - feetMid.z) / torso;
+    f.piernasVisibles = legsVisible(lm);
+    if (!f.piernasVisibles) f.anchura = f.alturaPatada = f.pieLevantado = f.desequilibrio = NaN;
+    return f;
+  }
+  function classifyStance(f) {
+    const { rodillaIzq: kl, rodillaDer: kr, anchura: w } = f;
+    if (!f.piernasVisibles) return "Desconocida";
+    if (f.pieLevantado > 0.6 || f.alturaPatada > -0.3) return "Patada / apoyo a una pierna";
+    if (Number.isNaN(kl) || Number.isNaN(kr)) return "Desconocida";
+    const bent = Math.min(kl, kr), straight = Math.max(kl, kr);
+    if (kl < 155 && kr < 155 && Math.abs(kl - kr) < 20 && w > 1.1) return "Juchum seogi (jinete)";
+    if (bent < 148 && straight > 153 && w > 0.9) return "Ap kubi (larga adelantada)";
+    if (bent < 145 && straight >= 145 && w > 0.5 && w <= 1.2) return "Dwit kubi (atrasada)";
+    if (bent > 150 && w > 0.35 && w <= 0.9) return "Ap seogi (caminando)";
+    if (bent > 150 && w <= 0.35) return "Moa / Naranhi seogi (pies juntos)";
+    return "Transición";
+  }
+  function isPlausible(lm) {
+    const torso = dist(mid(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]), mid(lm[LM.L_HIP], lm[LM.R_HIP]));
+    if (!(torso > 0)) return false;
+    for (const [h, k, a] of [[LM.L_HIP, LM.L_KNEE, LM.L_ANKLE], [LM.R_HIP, LM.R_KNEE, LM.R_ANKLE]]) {
+      if (!visible(lm, h, k, a)) continue;
+      const thigh = dist(lm[h], lm[k]) / torso, shin = dist(lm[k], lm[a]) / torso;
+      if (thigh < 0.2 || thigh > 3 || shin < 0.2 || shin > 3) return false;
+      if (angle(lm[h], lm[k], lm[a]) < 12) return false;
+    }
+    return true;
+  }
+  var mean = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN;
+  var std = (a) => {
+    if (a.length < 2) return 0;
+    const m = mean(a);
+    return Math.sqrt(mean(a.map((v) => (v - m) ** 2)));
+  };
+  function summarize(frames) {
+    const total0 = frames.length;
+    frames = frames.filter((fr) => isPlausible(fr.lm));
+    const calidad = total0 ? frames.filter((fr) => legsVisible(fr.lm)).length / total0 : 0;
+    const feats = frames.map((fr) => ({ t: fr.t, f: frameFeatures(fr.lm) }));
+    const stances = {};
+    const timeline = [];
+    let kicks = 0, inKick = false;
+    const kickHeights = [];
+    let currentKickMax = -Infinity;
+    for (const { t, f } of feats) {
+      const s = classifyStance(f);
+      stances[s] = (stances[s] || 0) + 1;
+      const last = timeline[timeline.length - 1];
+      if (!last || last.stance !== s) timeline.push({ stance: s, start: t, end: t });
+      else last.end = t;
+      const kicking = inKick ? f.alturaPatada > -0.6 : f.alturaPatada > -0.3;
+      if (kicking) currentKickMax = Math.max(currentKickMax, f.alturaPatada);
+      if (kicking && !inKick) kicks++;
+      if (!kicking && inKick) {
+        kickHeights.push(currentKickMax);
+        currentKickMax = -Infinity;
+      }
+      inKick = kicking;
+    }
+    if (inKick) kickHeights.push(currentKickMax);
+    const total = feats.length || 1;
+    const stancePct = Object.fromEntries(
+      Object.entries(stances).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, Math.round(v / total * 100)])
+    );
+    const leans = feats.map((x) => x.f.inclinacion).filter(Number.isFinite);
+    const balance = feats.map((x) => x.f.desequilibrio).filter(Number.isFinite);
+    const apKubiFront = feats.filter((x) => classifyStance(x.f) === "Ap kubi (larga adelantada)").map((x) => Math.min(x.f.rodillaIzq, x.f.rodillaDer));
+    const juchum = feats.filter((x) => classifyStance(x.f) === "Juchum seogi (jinete)").map((x) => (x.f.rodillaIzq + x.f.rodillaDer) / 2);
+    const stats = {
+      duracion: feats.length ? feats[feats.length - 1].t - feats[0].t : 0,
+      fotogramas: feats.length,
+      calidad,
+      patadas: kicks,
+      alturaPatadaMedia: kickHeights.length ? mean(kickHeights) : null,
+      inclinacionMedia: mean(leans),
+      inclinacionVariacion: std(leans),
+      desequilibrioMedio: mean(balance),
+      rodillaApKubi: apKubiFront.length ? mean(apKubiFront) : null,
+      rodillaJuchum: juchum.length ? mean(juchum) : null
+    };
+    const tips = [];
+    if (calidad < 0.8)
+      tips.push(`Solo se ve bien el cuerpo entero en el ${Math.round(calidad * 100)}% del vídeo. Los resultados son poco fiables: graba con las piernas y los pies siempre en el encuadre.`);
+    if (stats.rodillaApKubi !== null && stats.rodillaApKubi > 140)
+      tips.push(`En ap kubi la rodilla delantera está poco flexionada (${Math.round(stats.rodillaApKubi)}°). Bájate más, la rodilla debe quedar sobre los dedos del pie.`);
+    if (stats.rodillaJuchum !== null && stats.rodillaJuchum > 145)
+      tips.push(`En juchum seogi estás alto (${Math.round(stats.rodillaJuchum)}° de rodilla). Flexiona más ambas rodillas y empújalas hacia fuera.`);
+    if (stats.inclinacionMedia > 12)
+      tips.push(`El tronco va inclinado (${Math.round(stats.inclinacionMedia)}° de media). Mantén la espalda recta en las posiciones.`);
+    if (stats.inclinacionVariacion > 8)
+      tips.push("El tronco oscila mucho entre movimientos. Trabaja la estabilidad del centro (core).");
+    if (stats.alturaPatadaMedia !== null && stats.alturaPatadaMedia < 0.3)
+      tips.push("Las patadas quedan bajas. Sube la rodilla (chamber) antes de extender la pierna.");
+    if (stats.desequilibrioMedio > 0.35)
+      tips.push("El peso se va fuera de la base de apoyo con frecuencia. Controla el equilibrio al terminar cada técnica.");
+    if (!tips.length) tips.push("¡Buen trabajo! No se detectan errores claros en las métricas generales.");
+    return { stats, stancePct, timeline, tips };
+  }
+  function angleVector(lm) {
+    return JOINTS.map((j) => visible(lm, ...j.pts) ? angle(...j.pts.map((i) => lm[i])) : NaN);
+  }
+  function angleDistance(a, b) {
+    let s = 0, n = 0;
+    for (let i = 0; i < JOINTS.length; i++) {
+      const d = Math.abs(a[i] - b[i]);
+      if (d === d) {
+        s += d;
+        n++;
+      }
+    }
+    return n ? s / n : 90;
+  }
+  function facing(lm) {
+    const dx = lm[11].x - lm[12].x + lm[23].x - lm[24].x;
+    const dz = Z(lm[11]) - Z(lm[12]) + Z(lm[23]) - Z(lm[24]);
+    return Math.atan2(dz, dx) * 180 / Math.PI;
+  }
+  var wrap = (d) => ((d + 180) % 360 + 360) % 360 - 180;
+  var median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  var YAW_TOLERANCE = 30;
+  var YAW_WEIGHT = 0.15;
+  var yawPenalty = (d) => Math.max(0, Math.abs(wrap(d)) - YAW_TOLERANCE) * YAW_WEIGHT;
+  var YAW = JOINTS.length;
+  var poseDistance = (a, b) => angleDistance(a, b) + yawPenalty(a[YAW] - b[YAW]);
+  function resample(frames, fps = 10) {
+    const out = [];
+    let slot = -1;
+    for (const f of frames) {
+      const k = Math.floor((f.t - frames[0].t) * fps + 1e-6);
+      if (k > slot) {
+        out.push(f);
+        slot = k;
+      }
+    }
+    return out;
+  }
+  function poseVectors(frames) {
+    const yaws = frames.map((f) => facing(f.lm));
+    const y0 = yaws[0];
+    const rel = yaws.map((y) => wrap(y - y0));
+    return frames.map((f, i) => {
+      const win = rel.slice(Math.max(0, i - 2), i + 3).map((y) => wrap(y - rel[i]));
+      return [...angleVector(f.lm), wrap(rel[i] + median(win))];
+    });
+  }
+  function dtw(A, B, distFn = angleDistance) {
+    const n = A.length, m = B.length;
+    if (!n || !m) return { path: [], cost: Infinity };
+    const W = m + 1;
+    let prev = new Float64Array(W).fill(Infinity), cur = new Float64Array(W);
+    const dir = new Uint8Array((n + 1) * W);
+    prev[0] = 0;
+    for (let i2 = 1; i2 <= n; i2++) {
+      cur[0] = Infinity;
+      for (let j2 = 1; j2 <= m; j2++) {
+        const diag = prev[j2 - 1], up = prev[j2], left = cur[j2 - 1];
+        let best = diag, d = 0;
+        if (up < best) {
+          best = up;
+          d = 1;
+        }
+        if (left < best) {
+          best = left;
+          d = 2;
+        }
+        cur[j2] = distFn(A[i2 - 1], B[j2 - 1]) + best;
+        dir[i2 * W + j2] = d;
+      }
+      [prev, cur] = [cur, prev];
+    }
+    const path = [];
+    let i = n, j = m;
+    while (i > 0 && j > 0) {
+      path.push([i - 1, j - 1]);
+      const d = dir[i * W + j];
+      if (d !== 2) i--;
+      if (d !== 1) j--;
+    }
+    path.reverse();
+    return { path, cost: prev[m] / path.length };
+  }
+  var TOLERANCE = 4;
+  var scoreFromDiff = (deg2, zero = 45) => clamp(100 * (1 - Math.max(0, deg2 - TOLERANCE) / Math.max(1, zero - TOLERANCE)), 0, 100);
+  var weightedMean = (vals, w) => {
+    let s = 0, n = 0;
+    vals.forEach((v, i) => {
+      if (Number.isFinite(v)) {
+        s += v * w[i];
+        n += w[i];
+      }
+    });
+    return n ? s / n : NaN;
+  };
+  function compare(ref, student, { maxMoments = 5, minGap = 1.5 } = {}) {
+    const usable = (frames, quien) => {
+      const ok = frames.filter((f) => isPlausible(f.lm) && legsVisible(f.lm));
+      if (ok.length < 5 || ok.length < frames.length * 0.4)
+        throw new Error(`No se ve bien el cuerpo entero en el vídeo ${quien}. Graba con las piernas y los pies siempre en el encuadre.`);
+      return resample(ok);
+    };
+    ref = usable(ref, "de referencia");
+    student = usable(student, "del alumno");
+    const A = poseVectors(ref), B = poseVectors(student);
+    const { path } = dtw(A, B, poseDistance);
+    const devA = A.map((v) => poseDistance(v, A[0]));
+    const weight = (d) => clamp(d / 20, 0.1, 1);
+    const wA = devA.map(weight);
+    const wB = B.map((v) => weight(poseDistance(v, A[0])));
+    const zero = clamp(weightedMean(devA, wA), 12, 45);
+    if (Math.max(...devA) < 12) throw new Error("La referencia apenas tiene movimiento: no sirve para comparar.");
+    const empty = () => ({ err: 0, n: 0, sum: JOINTS.map(() => 0), signed: JOINTS.map(() => 0), cnt: JOINTS.map(() => 0), yaw: 0, first: -1 });
+    const byRef = A.map(empty), byStu = B.map(empty);
+    for (const [i, j] of path) {
+      const e = poseDistance(A[i], B[j]);
+      const yaw = Math.abs(wrap(B[j][YAW] - A[i][YAW]));
+      for (const [acc, other] of [[byRef[i], j], [byStu[j], i]]) {
+        if (acc.first < 0) acc.first = other;
+        acc.err += e;
+        acc.n++;
+        acc.yaw += yaw;
+        for (let k = 0; k < JOINTS.length; k++) {
+          const d = B[j][k] - A[i][k];
+          if (!Number.isFinite(d)) continue;
+          acc.sum[k] += Math.abs(d);
+          acc.signed[k] += d;
+          acc.cnt[k]++;
+        }
+      }
+    }
+    const refErr = byRef.map((x) => x.err / x.n);
+    const stuErr = byStu.map((x) => x.err / x.n);
+    const score = Math.round(Math.min(
+      scoreFromDiff(weightedMean(refErr, wA), zero),
+      scoreFromDiff(weightedMean(stuErr, wB), zero)
+    ));
+    const curve = byStu.map((p, j) => ({
+      t: student[j].t,
+      refT: ref[p.first].t,
+      diff: stuErr[j],
+      score: scoreFromDiff(stuErr[j], zero),
+      yaw: p.yaw / p.n,
+      diffs: p.sum.map((s, k) => p.cnt[k] ? s / p.cnt[k] : NaN),
+      signed: p.signed.map((s, k) => p.cnt[k] ? s / p.cnt[k] : NaN)
+    }));
+    const joints = JOINTS.map((j, k) => {
+      const d = weightedMean(byRef.map((x) => x.cnt[k] ? x.sum[k] / x.cnt[k] : NaN), wA);
+      return { key: j.key, name: j.name, diff: d, score: Number.isFinite(d) ? Math.round(scoreFromDiff(d)) : null };
+    });
+    const missing = [];
+    for (let i = 0; i < path.length; ) {
+      let k = i;
+      while (k + 1 < path.length && path[k + 1][1] === path[i][1]) k++;
+      const from = path[i][0], to = path[k][0];
+      const moved = Math.max(...A.slice(from, to + 1).map((v) => poseDistance(v, A[from])));
+      if (ref[to].t - ref[from].t > 0.8 && moved > 12 && Math.max(...refErr.slice(from, to + 1)) > 12)
+        missing.push({ from: ref[from].t, to: ref[to].t, t: student[path[i][1]].t });
+      i = k + 1;
+    }
+    const smooth = curve.map((c, idx) => {
+      const win = curve.slice(Math.max(0, idx - 2), idx + 3);
+      const perJoint = JOINTS.map((_, k) => median(win.map((x) => x.diffs[k]).filter(Number.isFinite)));
+      const diff = median(win.map((x) => x.diff));
+      return { idx, diff, val: Math.max(diff, Math.max(...perJoint.filter(Number.isFinite), 0) / 2) };
+    });
+    smooth.sort((a, b) => b.val - a.val);
+    const moments = [];
+    for (const s of smooth) {
+      if (moments.length >= maxMoments || s.val < 10) break;
+      const c = curve.slice(Math.max(0, s.idx - 2), s.idx + 3).reduce((a, b) => b.diff > a.diff ? b : a);
+      if (moments.some((m) => Math.abs(m.t - c.t) < minGap)) continue;
+      let worst = -1, worstVal = -1;
+      c.diffs.forEach((d, k) => {
+        if (Number.isFinite(d) && d > worstVal) {
+          worstVal = d;
+          worst = k;
+        }
+      });
+      if (worst < 0) continue;
+      const base = { t: c.t, refT: c.refT, score: Math.round(scoreFromDiff(s.diff, zero)) };
+      if (yawPenalty(c.yaw) > angleDistance(c.diffs, JOINTS.map(() => 0))) {
+        moments.push({
+          ...base,
+          joint: "orientación",
+          diff: Math.round(c.yaw),
+          text: `Orientación distinta a la de la referencia (unos ${Math.round(c.yaw)}°). Revisa el giro.`
+        });
+        continue;
+      }
+      const j = JOINTS[worst];
+      const o = j.g === "f" ? "a" : "o";
+      const dir = c.signed[worst] > 0 ? `demasiado extendid${o}` : `demasiado flexionad${o}`;
+      moments.push({
+        ...base,
+        joint: j.name,
+        diff: Math.round(worstVal),
+        text: `${capitalize(j.name)} ${dir} (${Math.round(worstVal)}° de diferencia con la referencia).`
+      });
+    }
+    moments.sort((a, b) => a.t - b.t);
+    const refDur = ref[ref.length - 1].t - ref[0].t;
+    const stuDur = student[student.length - 1].t - student[0].t;
+    return { score, joints, curve, moments, missing, ritmo: refDur > 0 ? stuDur / refDur : 1, refDur, stuDur };
+  }
+  var capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  function kickLevel(h) {
+    if (h === null) return "–";
+    return h >= 1 ? "Cabeza" : h >= 0.2 ? "Tronco" : "Baja";
+  }
+  function formatTime(t) {
+    const m = Math.floor(t / 60);
+    const s = Math.floor(t % 60);
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  // js/poomsae.js
+  var FORMS = {
+    "Taegeuk 1 (Il Jang)": `
+    90|ap|B||Arae makki
+    90|ap|M||Momtong bandae jireugi
+    -90|ap|B||Arae makki
+    -90|ap|M||Momtong bandae jireugi
+    0|kubi|B||Arae makki
+    0|kubi|M||Momtong baro jireugi
+    -90|ap|M||Momtong an makki
+    -90|ap|M||Momtong baro jireugi
+    90|ap|M||Momtong an makki
+    90|ap|M||Momtong baro jireugi
+    0|kubi|B||Arae makki
+    0|kubi|M||Momtong baro jireugi
+    90|ap|A||Eolgul makki
+    90|ap|M|x|Ap chagi, momtong bandae jireugi
+    -90|ap|A||Eolgul makki
+    -90|ap|M|x|Ap chagi, momtong bandae jireugi
+    180|kubi|B||Arae makki
+    180|kubi|M||Momtong bandae jireugi (kihap)`,
+    "Taegeuk 2 (Ee Jang)": `
+    90|ap|B||Arae makki
+    90|kubi|M||Momtong bandae jireugi
+    -90|ap|B||Arae makki
+    -90|kubi|M||Momtong bandae jireugi
+    0|ap|M||Momtong an makki
+    0|ap|M||Momtong an makki
+    90|ap|B||Arae makki
+    90|kubi|A|x|Ap chagi, eolgul bandae jireugi
+    -90|ap|B||Arae makki
+    -90|kubi|A|x|Ap chagi, eolgul bandae jireugi
+    0|ap|A||Eolgul makki
+    0|ap|A||Eolgul makki
+    -90|ap|M||Momtong an makki
+    90|ap|M||Momtong an makki
+    180|ap|B||Arae makki
+    180|ap|M|x|Ap chagi, momtong bandae jireugi
+    180|ap|M|x|Ap chagi, momtong bandae jireugi
+    180|ap|M|x|Ap chagi, momtong bandae jireugi (kihap)`,
+    "Taegeuk 3 (Sam Jang)": `
+    90|ap|B||Arae makki
+    90|kubi|M|x|Ap chagi, momtong dubeon jireugi
+    -90|ap|B||Arae makki
+    -90|kubi|M|x|Ap chagi, momtong dubeon jireugi
+    0|ap|-||Sonnal mok chigi
+    0|ap|-||Sonnal mok chigi
+    90|dwit|M||Hansonnal momtong bakkat makki
+    90|kubi|M||Momtong baro jireugi
+    -90|dwit|M||Hansonnal momtong bakkat makki
+    -90|kubi|M||Momtong baro jireugi
+    0|ap|M||Momtong an makki
+    0|ap|M||Momtong an makki
+    -90|ap|B||Arae makki
+    -90|kubi|M|x|Ap chagi, momtong dubeon jireugi
+    90|ap|B||Arae makki
+    90|kubi|M|x|Ap chagi, momtong dubeon jireugi
+    180|ap|M||Arae makki, momtong baro jireugi
+    180|ap|M||Arae makki, momtong baro jireugi
+    180|ap|M|x|Ap chagi, arae makki, momtong baro jireugi
+    180|ap|M|x|Ap chagi, arae makki, momtong baro jireugi (kihap)`,
+    "Taegeuk 4 (Sa Jang)": `
+    90|dwit|M||Sonnal momtong makki
+    90|kubi|M||Pyeonsonkkeut sewo jjireugi
+    -90|dwit|M||Sonnal momtong makki
+    -90|kubi|M||Pyeonsonkkeut sewo jjireugi
+    0|kubi|A||Jebipum mok chigi
+    0|kubi|M|x|Ap chagi, momtong baro jireugi
+    0|-|-|x|Yeop chagi (izquierda)
+    0|dwit|M|x|Yeop chagi (derecha), sonnal momtong makki
+    -90|dwit|M||Momtong bakkat makki
+    -90|dwit|M|x|Ap chagi, momtong an makki
+    90|dwit|M||Momtong bakkat makki
+    90|dwit|M|x|Ap chagi, momtong an makki
+    180|kubi|A||Jebipum mok chigi
+    180|kubi|-|x|Ap chagi, deungjumeok eolgul ap chigi
+    -90|ap|M||Momtong makki
+    -90|ap|M||Momtong baro jireugi
+    90|ap|M||Momtong makki
+    90|ap|M||Momtong baro jireugi
+    180|kubi|M||Momtong makki, momtong dubeon jireugi
+    180|kubi|M||Momtong makki, momtong dubeon jireugi (kihap)`,
+    "Taegeuk 5 (Oh Jang)": `
+    90|kubi|B||Arae makki
+    90|junto|-||Mejumeok naeryeo chigi
+    -90|kubi|B||Arae makki
+    -90|junto|-||Mejumeok naeryeo chigi
+    0|kubi|M||Momtong an makki doble
+    0|kubi|M|x|Ap chagi, deungjumeok ap chigi, momtong an makki
+    0|kubi|M|x|Ap chagi, deungjumeok ap chigi, momtong an makki
+    0|kubi|-||Deungjumeok eolgul ap chigi
+    -90|dwit|M||Hansonnal momtong bakkat makki
+    -90|kubi|-||Palkup dollyeo chigi
+    90|dwit|M||Hansonnal momtong bakkat makki
+    90|kubi|-||Palkup dollyeo chigi
+    180|kubi|M||Arae makki, momtong an makki
+    180|kubi|M|x|Ap chagi, arae makki, momtong an makki
+    -90|kubi|A||Eolgul makki
+    -90|kubi|-|x|Yeop chagi, palkup pyojeok chigi
+    90|kubi|A||Eolgul makki
+    90|kubi|-|x|Yeop chagi, palkup pyojeok chigi
+    180|kubi|M||Arae makki, momtong an makki
+    180|kkoa|-|x|Ap chagi, deungjumeok eolgul ap chigi (kihap)`,
+    "Taegeuk 6 (Yuk Jang)": `
+    90|kubi|B||Arae makki
+    90|dwit|M|x|Ap chagi, momtong bakkat makki
+    -90|kubi|B||Arae makki
+    -90|dwit|M|x|Ap chagi, momtong bakkat makki
+    0|kubi|-||Hansonnal eolgul bitureo makki
+    90|kubi|M|x|Dollyeo chagi, eolgul bakkat makki, momtong baro jireugi
+    90|kubi|M|x|Ap chagi, momtong baro jireugi
+    -90|kubi|M||Eolgul bakkat makki, momtong baro jireugi
+    -90|kubi|M|x|Ap chagi, momtong baro jireugi
+    0|junto|B||Arae hecho makki
+    0|kubi|-||Hansonnal eolgul bitureo makki
+    -90|kubi|B|x|Dollyeo chagi (kihap), arae makki
+    -90|dwit|M|x|Ap chagi, momtong bakkat makki
+    90|kubi|B||Arae makki
+    90|dwit|M|x|Ap chagi, momtong bakkat makki
+    0|dwit|M||Sonnal momtong makki (retrocediendo)
+    0|dwit|M||Sonnal momtong makki (retrocediendo)
+    0|kubi|M||Batangson momtong makki, momtong baro jireugi
+    0|kubi|M||Batangson momtong makki, momtong baro jireugi`,
+    "Taegeuk 7 (Chil Jang)": `
+    90|beom|M||Batangson momtong an makki
+    90|beom|M|x|Ap chagi, momtong makki
+    -90|beom|M||Batangson momtong an makki
+    -90|beom|M|x|Ap chagi, momtong makki
+    0|dwit|B||Sonnal arae makki
+    0|dwit|B||Sonnal arae makki
+    90|beom|M||Batangson geodeureo momtong an makki
+    90|beom|-||Deungjumeok eolgul ap chigi
+    -90|beom|M||Batangson geodeureo momtong an makki
+    -90|beom|-||Deungjumeok eolgul ap chigi
+    0|junto|M||Bojumeok
+    0|kubi|M||Gawi makki doble
+    0|kubi|M||Gawi makki doble
+    -90|kubi|M||Momtong hecho makki
+    -90|kkoa|M|x|Mureup chigi, dujumeok jechyeo jireugi
+    -90|kubi|B||Otgoreo arae makki
+    90|kubi|M||Momtong hecho makki
+    90|kkoa|M|x|Mureup chigi, dujumeok jechyeo jireugi
+    90|kubi|B||Otgoreo arae makki
+    180|ap|-||Deungjumeok eolgul bakkat chigi
+    180|juchum|-|x|Pyojeok chagi, palkup pyojeok chigi
+    180|ap|-||Deungjumeok eolgul bakkat chigi
+    180|juchum|-|x|Pyojeok chagi, palkup pyojeok chigi
+    180|juchum|M||Hansonnal momtong yeop makki
+    180|juchum|M||Momtong yeop jireugi (kihap)`,
+    "Taegeuk 8 (Pal Jang)": `
+    0|dwit|M||Geodeureo momtong bakkat makki
+    0|kubi|M||Momtong baro jireugi
+    0|kubi|M|x|Dubal dangseong ap chagi (kihap), momtong makki, dubeon jireugi
+    0|kubi|M||Momtong bandae jireugi
+    -90|kubi|A||Oe santeul makki
+    -90|kubi|-||Danggyo teok jireugi
+    90|kubi|A||Oe santeul makki
+    90|kubi|-||Danggyo teok jireugi
+    0|dwit|M||Sonnal momtong makki
+    0|kubi|M||Momtong baro jireugi
+    0|beom|M|x|Ap chagi, batangson momtong makki
+    90|beom|M||Sonnal momtong makki
+    90|kubi|M|x|Ap chagi, momtong baro jireugi
+    90|beom|M||Batangson momtong makki
+    -90|beom|M||Sonnal momtong makki
+    -90|kubi|M|x|Ap chagi, momtong baro jireugi
+    -90|beom|M||Batangson momtong makki
+    180|dwit|B||Geodeureo arae makki
+    180|kubi|M|x|Ap chagi, twio ap chagi (kihap), momtong makki, dubeon jireugi
+    -90|dwit|M||Hansonnal momtong bakkat makki
+    -90|kubi|-||Palkup dollyeo chigi
+    -90|kubi|-||Deungjumeok eolgul ap chigi
+    -90|kubi|M||Momtong bandae jireugi
+    90|dwit|M||Hansonnal momtong bakkat makki
+    90|kubi|-||Palkup dollyeo chigi
+    90|kubi|-||Deungjumeok eolgul ap chigi
+    90|kubi|M||Momtong bandae jireugi`
+  };
+  var POOMSAE = Object.fromEntries(Object.entries(FORMS).map(([name, text]) => [
+    name,
+    text.trim().split("\n").map((line, i) => {
+      const [dir, stance, arms, kick, tech] = line.trim().split("|");
+      return { n: i + 1, dir: Number(dir), stance, arms, kick: kick === "x", tech };
+    })
+  ]));
+  var STANCE_NAMES = {
+    ap: "Ap seogi",
+    kubi: "Ap kubi",
+    dwit: "Dwit kubi",
+    beom: "Beom seogi",
+    juchum: "Juchum seogi",
+    junto: "Pies juntos",
+    kkoa: "Dwikkoa seogi",
+    "-": ""
+  };
+  var DIRECTION_NAMES = { 0: "al frente", 90: "a tu izquierda", "-90": "a tu derecha", 180: "atrás" };
+
+  // js/movements.js
+  var FPS = 15;
+  var MOVING = [LM.L_WRIST, LM.R_WRIST, LM.L_ELBOW, LM.R_ELBOW, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE];
+  var mean2 = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  var circularMean = (deg2) => {
+    const r = deg2.map((d) => d * Math.PI / 180);
+    return Math.atan2(mean2(r.map(Math.sin)), mean2(r.map(Math.cos))) * 180 / Math.PI;
+  };
+  var STANCES = {
+    ap: { w: [0.35, 1], b: [145, 180], s: [148, 180] },
+    kubi: { w: [0.95, 9], b: [80, 146], s: [148, 180] },
+    dwit: { w: [0.55, 1.3], b: [80, 142], s: [115, 172] },
+    beom: { w: [0.2, 0.8], b: [80, 148], s: [100, 165] },
+    juchum: { w: [1, 9], b: [80, 150], s: [80, 156] },
+    junto: { w: [0, 0.6], b: [148, 180], s: [148, 180] },
+    kkoa: { w: [0, 0.6], b: [80, 150], s: [80, 165] }
+  };
+  var ARMS = { B: [-9, 0.45], M: [0.45, 1.15], A: [1, 9] };
+  var SIDEWAYS = { dwit: 45, beom: 20, juchum: 60, junto: 60, kkoa: 20, "-": 60 };
+  var outside = (v, [lo, hi]) => v < lo ? v - lo : v > hi ? v - hi : 0;
+  function findEvents(frames) {
+    const fr = resample(frames.filter((f) => isPlausible(f.lm)), FPS);
+    const feats = fr.map((f) => ({ ...frameFeatures(f.lm), t: f.t }));
+    if (fr.length < 10) return { holds: [], kicks: [] };
+    const raw = fr.map((f, i) => {
+      if (!i) return 0;
+      const p = fr[i - 1], dt = f.t - p.t;
+      return mean2(MOVING.map((k) => Math.hypot(f.lm[k].x - p.lm[k].x, f.lm[k].y - p.lm[k].y, f.lm[k].z - p.lm[k].z))) / dt / feats[i].torso;
+    });
+    raw[0] = raw[1];
+    const speed = raw.map((_, i) => mean2(raw.slice(Math.max(0, i - 1), i + 2)));
+    const sorted = [...speed].sort((a, b) => a - b);
+    const fast = sorted[Math.floor(sorted.length * 0.9)];
+    const kicks = [];
+    let kick = null;
+    const kicking = feats.map((f) => {
+      const on = f.alturaPatada > (kick ? -0.6 : -0.3);
+      if (on && !kick) kicks.push(kick = { t: f.t, h: -Infinity });
+      if (on) kick.h = Math.max(kick.h, f.alturaPatada);
+      else kick = null;
+      return on;
+    });
+    const rise = Math.max(0.15, fast * 0.2);
+    const minima = [];
+    let low = 0, peak = Infinity;
+    for (let i = 0; i < speed.length; i++) {
+      if (peak !== null) {
+        if (speed[i] > peak) peak = speed[i];
+        if (peak - speed[i] > rise || i === 0) {
+          peak = null;
+          low = i;
+        }
+      } else {
+        if (speed[i] < speed[low]) low = i;
+        if (speed[i] - speed[low] > rise) {
+          minima.push(low);
+          peak = speed[i];
+        }
+      }
+    }
+    if (peak === null) minima.push(low);
+    const start = fr.filter((f) => f.t - fr[0].t <= 0.5).map((f) => facing(f.lm));
+    const yaw0 = circularMean(start);
+    const holds = minima.filter((i) => !kicking[i] && speed[i] < fast * 0.6).map((i) => {
+      let a = i, b = i;
+      const still = speed[i] + rise / 2;
+      while (a > 0 && i - a < 4 && speed[a - 1] < still && !kicking[a - 1]) a--;
+      while (b < fr.length - 1 && b - i < 4 && speed[b + 1] < still && !kicking[b + 1]) b++;
+      const win = feats.slice(a, b + 1);
+      const avg = (fn) => {
+        const v = win.map(fn).filter(Number.isFinite);
+        return v.length ? mean2(v) : NaN;
+      };
+      const arm = fr.slice(a, b + 1).map(({ lm }, k) => {
+        const hands = [LM.L_WRIST, LM.R_WRIST].filter((h) => lm[h].v >= 0.3);
+        if (hands.length < 2) return NaN;
+        const hip = (lm[LM.L_HIP].y + lm[LM.R_HIP].y) / 2;
+        return Math.max(...hands.map((h) => hip - lm[h].y)) / win[k].torso;
+      }).filter(Number.isFinite);
+      return {
+        t: fr[i].t,
+        w: avg((f) => f.anchura),
+        b: avg((f) => Math.min(f.rodillaIzq, f.rodillaDer)),
+        s: avg((f) => Math.max(f.rodillaIzq, f.rodillaDer)),
+        lean: avg((f) => f.inclinacion),
+        arm: arm.length ? mean2(arm) : NaN,
+        yaw: wrap(circularMean(fr.slice(a, b + 1).map((f) => facing(f.lm))) - yaw0)
+      };
+    });
+    const [h0] = holds;
+    if (holds.length > 1 && h0.w < 0.7 && h0.b > 145 && Math.abs(h0.yaw) < 30 && !(h0.arm > 0.7)) holds.shift();
+    return { holds, kicks };
+  }
+  function mismatch(move, hold, kick, sign) {
+    const p = { stance: 0, dir: 0, arms: 0, kick: 0 };
+    const range = STANCES[move.stance];
+    if (range) {
+      const d = [Math.abs(outside(hold.w, range.w)) / 0.4, Math.abs(outside(hold.b, range.b)) / 30, Math.abs(outside(hold.s, range.s)) / 30];
+      p.stance = d.some(Number.isNaN) ? 0.5 : clamp(d[0] + d[1] + d[2], 0, 1);
+    }
+    const off = Math.abs(wrap(hold.yaw * sign - move.dir)) - 40 - (SIDEWAYS[move.stance] || 0);
+    p.dir = clamp(off / 60, 0, 1);
+    if (ARMS[move.arms] && Number.isFinite(hold.arm)) p.arms = clamp(Math.abs(outside(hold.arm, ARMS[move.arms])) / 0.4, 0, 1);
+    if (move.kick !== !!kick) p.kick = 1;
+    return p;
+  }
+  var cost = (p) => 0.35 * p.stance + 0.35 * p.dir + 0.25 * p.arms + 0.35 * p.kick;
+  var SKIP_MOVE = 0.4;
+  var SKIP_HOLD = 0.12;
+  function align(moves, { holds, kicks }, sign) {
+    const M = moves.length, H = holds.length;
+    const kickBetween = (from2, to) => {
+      let best2 = null;
+      for (const k of kicks) if (k.t > from2 && k.t <= to && (!best2 || k.h > best2.h)) best2 = k;
+      return best2;
+    };
+    const between = Array.from({ length: H + 1 }, (_, a) => holds.map((h, b) => b >= a ? kickBetween(a ? holds[a - 1].t : -Infinity, h.t) : null));
+    const best = [], from = [];
+    for (let m = 0; m < M; m++) {
+      best.push(new Float64Array(H).fill(Infinity));
+      from.push(new Array(H).fill(null));
+      for (let h = 0; h < H; h++) {
+        const cWith = cost(mismatch(moves[m], holds[h], true, sign));
+        const cWithout = cost(mismatch(moves[m], holds[h], null, sign));
+        const consider = (pm, ph, base) => {
+          const c = base + (m - pm - 1) * SKIP_MOVE + (h - ph - 1) * SKIP_HOLD + (between[ph + 1][h] ? cWith : cWithout);
+          if (c < best[m][h]) {
+            best[m][h] = c;
+            from[m][h] = [pm, ph];
+          }
+        };
+        consider(-1, -1, 0);
+        for (let pm = Math.max(0, m - 5); pm < m; pm++) for (let ph = 0; ph < h; ph++) consider(pm, ph, best[pm][ph]);
+      }
+    }
+    let end = null, total = M * SKIP_MOVE + H * SKIP_HOLD;
+    for (let m = 0; m < M; m++) for (let h = 0; h < H; h++) {
+      const c = best[m][h] + (M - 1 - m) * SKIP_MOVE + (H - 1 - h) * SKIP_HOLD;
+      if (c < total) {
+        total = c;
+        end = [m, h];
+      }
+    }
+    const match = new Array(M).fill(null);
+    while (end && end[0] >= 0) {
+      const prev = from[end[0]][end[1]];
+      match[end[0]] = { hold: holds[end[1]], kick: between[prev[1] + 1][end[1]] };
+      end = prev;
+    }
+    return { total: total / M, match };
+  }
+  var deg = (v) => `${Math.round(v)}°`;
+  var inDepth = (move) => (move.dir === 0 || move.dir === 180) && move.stance !== "juchum" && move.stance !== "junto";
+  function issues(move, hold, kick, p) {
+    const posture = [], other = [];
+    let out = posture;
+    const r = STANCES[move.stance];
+    if (r && p.stance > 0.15) {
+      const w = outside(hold.w, r.w), b = outside(hold.b, r.b), s = outside(hold.s, r.s);
+      if (Number.isNaN(w + b + s)) out.push("No se ven bien las piernas.");
+      if (w < -0.05) out.push("Posición corta: separa más los pies.");
+      if (w > 0.05) out.push(move.stance === "junto" ? "Pies demasiado separados." : "Posición demasiado larga.");
+      if (b > 4) out.push(move.stance === "juchum" ? `Baja más: flexiona las rodillas (${deg(hold.b)}).` : `Flexiona más la rodilla (${deg(hold.b)}).`);
+      if (b < -4) out.push(`Piernas demasiado flexionadas (${deg(hold.b)}).`);
+      if (s > 4) out.push(`La otra pierna está demasiado estirada (${deg(hold.s)}).`);
+      if (s < -4 && !(b < -4)) out.push(move.stance === "kubi" ? `Estira más la pierna de atrás (${deg(hold.s)}).` : `La otra pierna está demasiado flexionada (${deg(hold.s)}).`);
+    }
+    if (hold.lean > 18) out.push(`Tronco inclinado (${deg(hold.lean)}).`);
+    out = other;
+    if (p.dir > 0.25) out.push("La orientación no es la esperada.");
+    if (p.arms > 0.35) out.push(outside(hold.arm, ARMS[move.arms]) > 0 ? "Los brazos terminan demasiado altos." : "Los brazos terminan demasiado bajos.");
+    if (move.kick && !kick) out.push("No se ve la patada.");
+    if (!move.kick && kick) out.push("Aparece una patada que no toca aquí.");
+    if (move.kick && kick && kick.h < 0.2 && !/Mureup/.test(move.tech)) out.push("Patada baja: súbela al menos por encima de la cintura.");
+    return { posture, other };
+  }
+  function evaluatePoomsae(frames, moves) {
+    const events = findEvents(frames);
+    const normal = align(moves, events, 1), flipped = align(moves, events, -1);
+    const mirrored = flipped.total < normal.total * 0.75;
+    const { match, total } = mirrored ? flipped : normal;
+    const sign = mirrored ? -1 : 1;
+    const result = moves.map((move, i) => {
+      if (!match[i]) return { ...move, t: null, score: 0, status: "no", issues: ["No lo he encontrado en el vídeo."] };
+      const { hold, kick } = match[i];
+      const p = mismatch(move, hold, kick, sign);
+      const { posture, other } = issues(move, hold, kick, p);
+      const doubtful = inDepth(move) && posture.length > 0;
+      const trust = doubtful ? 0.5 : 1;
+      const list = [...other, ...posture];
+      const lowKick = move.kick && kick && kick.h < 0.2 && !/Mureup/.test(move.tech) ? 0.15 : 0;
+      const lean = clamp((hold.lean - 18) / 60, 0, 0.2) || 0;
+      const score = Math.round(100 * clamp(1 - (0.45 * p.stance * trust + 0.25 * p.dir + 0.25 * p.arms + 0.35 * p.kick + lowKick + lean * trust), 0, 1));
+      return { ...move, t: hold.t, score, issues: list, doubtful, status: !list.length ? "bien" : doubtful && !other.length ? "revisar" : "mejorable" };
+    });
+    const found = result.filter((r) => r.t !== null).length;
+    return {
+      moves: result,
+      score: Math.round(mean2(result.map((r) => r.score))),
+      found,
+      mirrored,
+      fit: total,
+      reliable: found >= moves.length * 0.5 && total < 0.3
+    };
+  }
+  function guessPoomsae(frames) {
+    const events = findEvents(frames);
+    return Object.entries(POOMSAE).map(([name, moves]) => ({ name, fit: Math.min(align(moves, events, 1).total, align(moves, events, -1).total) })).sort((a, b) => a.fit - b.fit)[0];
+  }
+
+  // js/pose.js
+  var VERSION = "0.10.14";
+  var CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}`;
+  var MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
+  var TIMEOUT = 15e3;
+  var landmarkerPromise = null;
+  var clock = 0;
+  function getLandmarker() {
+    if (!landmarkerPromise) {
+      landmarkerPromise = (async () => {
+        const { PoseLandmarker, FilesetResolver } = await import(`${CDN}/vision_bundle.mjs`);
+        const vision = await FilesetResolver.forVisionTasks(`${CDN}/wasm`);
+        const opts = (delegate) => ({
+          baseOptions: { modelAssetPath: MODEL, delegate },
+          runningMode: "VIDEO",
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.5,
+          minTrackingConfidence: 0.5
+        });
+        try {
+          return await PoseLandmarker.createFromOptions(vision, opts("GPU"));
+        } catch {
+          return await PoseLandmarker.createFromOptions(vision, opts("CPU"));
+        }
+      })().catch((e) => {
+        console.error(e);
+        landmarkerPromise = null;
+        throw new Error("No se pudo cargar el detector de postura. Comprueba tu conexión a internet y vuelve a intentarlo.");
+      });
+    }
+    return landmarkerPromise;
+  }
+  async function detect(source, stepMs = 33) {
+    const lmk = await getLandmarker();
+    clock += Math.max(1, Math.round(stepMs));
+    const res = lmk.detectForVideo(source, clock);
+    const raw = res.landmarks?.[0], world = res.worldLandmarks?.[0];
+    return raw && world ? { raw, lm: toWorld(world) } : null;
+  }
+  function waitFor(video, event, signal, action) {
+    return new Promise((resolve, reject) => {
+      const end = (fn, arg) => {
+        clearTimeout(timer);
+        video.removeEventListener(event, ok);
+        video.removeEventListener("error", bad);
+        signal?.removeEventListener("abort", cancel);
+        fn(arg);
+      };
+      const ok = () => end(resolve);
+      const bad = () => end(reject, new Error("El navegador no puede leer este vídeo. Prueba a convertirlo a MP4 (H.264)."));
+      const cancel = () => end(reject, new DOMException("Cancelado", "AbortError"));
+      const timer = setTimeout(() => end(reject, new Error("El vídeo no responde. Prueba con otro archivo.")), TIMEOUT);
+      if (signal?.aborted) return cancel();
+      video.addEventListener(event, ok);
+      video.addEventListener("error", bad);
+      signal?.addEventListener("abort", cancel);
+      action();
+    });
+  }
+  var seek = (video, t, signal) => waitFor(video, "seeked", signal, () => {
+    video.currentTime = t;
+  });
+  async function extractFromVideo(url, { fps = 10, onProgress, signal } = {}) {
+    await getLandmarker();
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    try {
+      await waitFor(video, "loadeddata", signal, () => {
+        video.src = url;
+        video.load();
+      });
+      if (!Number.isFinite(video.duration)) await seek(video, 1e7, signal);
+      const dur = Number.isFinite(video.duration) ? video.duration : video.currentTime;
+      if (!(dur > 0) || !video.videoWidth) throw new Error("El archivo no contiene vídeo.");
+      const step = 1 / fps;
+      for (let t = 0; t < Math.min(1, dur); t += 0.1) {
+        await seek(video, t, signal);
+        await detect(video, 100);
+      }
+      const frames = [];
+      const total = Math.ceil(dur * fps - 1e-6);
+      for (let i = 0; i < total; i++) {
+        const t = i * step;
+        await seek(video, t, signal);
+        const pose = await detect(video, step * 1e3);
+        if (pose) frames.push({ t, ...pose });
+        onProgress?.((i + 1) / total);
+      }
+      signal?.throwIfAborted();
+      return { frames, width: video.videoWidth, height: video.videoHeight };
+    } finally {
+      video.removeAttribute("src");
+      video.load();
+    }
+  }
+  function serializeFrames(frames, meta = {}) {
+    const r = (v) => Math.round(v * 1e4) / 1e4;
+    return {
+      app: "AnalizarPoomsae",
+      version: 2,
+      ...meta,
+      frames: frames.map((f) => ({ t: r(f.t), lm: f.lm.map((p) => [r(p.x), r(p.y), r(p.z), r(p.v)]) }))
+    };
+  }
+  function deserializeFrames(json) {
+    if (json?.app !== "AnalizarPoomsae" || !Array.isArray(json.frames)) throw new Error("no es un archivo de referencia de AnalizarPoomsae.");
+    if (json.version !== 2) throw new Error("es de una versión anterior. Vuelve a analizar el vídeo y guárdalo de nuevo.");
+    let last = -Infinity;
+    const frames = json.frames.map((f) => {
+      const ok = Number.isFinite(f?.t) && f.t > last && Array.isArray(f.lm) && f.lm.length === 33 && f.lm.every((p) => Array.isArray(p) && p.length === 4 && p.every(Number.isFinite));
+      if (!ok) throw new Error("el archivo está dañado.");
+      last = f.t;
+      return { t: f.t, lm: f.lm.map(([x, y, z, v]) => ({ x, y, z, v })) };
+    });
+    if (!frames.length) throw new Error("el archivo está vacío.");
+    return frames;
+  }
+
+  // js/sync.js
+  var WINDOW = 0.3;
+  var LOOP = 1;
+  function buildTimeMap(curve) {
+    const pts = curve.map((c) => {
+      const win = curve.filter((x) => Math.abs(x.t - c.t) <= WINDOW);
+      return { t: c.t, r: win.reduce((s, x) => s + x.refT, 0) / win.length };
+    });
+    for (let i = 1; i < pts.length; i++) pts[i].r = Math.max(pts[i].r, pts[i - 1].r);
+    return (t) => {
+      const [i, q] = locate(pts, t);
+      return pts[i].r + (pts[Math.min(i + 1, pts.length - 1)].r - pts[i].r) * q;
+    };
+  }
+  function locate(list, t) {
+    let lo = 0, hi = list.length - 1;
+    while (lo < hi) {
+      const m = lo + hi + 1 >> 1;
+      if (list[m].t <= t) lo = m;
+      else hi = m - 1;
+    }
+    const next = list[lo + 1];
+    return [lo, next ? clamp((t - list[lo].t) / (next.t - list[lo].t), 0, 1) : 0];
+  }
+  function poseAt(frames, t) {
+    const [i, q] = locate(frames, t);
+    const a = frames[i].lm, b = (frames[i + 1] || frames[i]).lm;
+    return a.map((p, k) => ({
+      x: p.x + (b[k].x - p.x) * q,
+      y: p.y + (b[k].y - p.y) * q,
+      z: p.z + (b[k].z - p.z) * q,
+      v: Math.min(p.v, b[k].v)
+    }));
+  }
+  var middle = (lm, a, b) => ["x", "y", "z"].map((k) => (lm[a][k] + lm[b][k]) / 2);
+  function bodyFrame(frames) {
+    const torsos = frames.map(({ lm }) => Math.hypot(...middle(lm, LM.L_SHOULDER, LM.R_SHOULDER).map((v, i) => v - middle(lm, LM.L_HIP, LM.R_HIP)[i]))).sort((a, b) => a - b);
+    return { torso: torsos[torsos.length >> 1], yaw: facing(frames[0].lm) };
+  }
+  function project(lm, { torso, yaw }, view = 0) {
+    const [hx, hy, hz] = middle(lm, LM.L_HIP, LM.R_HIP);
+    const a = (view - yaw) * Math.PI / 180;
+    return lm.map((p) => ({
+      x: ((p.x - hx) * Math.cos(a) - (p.z - hz) * Math.sin(a)) / torso,
+      y: (p.y - hy) / torso,
+      v: p.v
+    }));
+  }
+  function drawSkeleton(ctx, pts, color, width, bad = /* @__PURE__ */ new Set()) {
+    const { width: w, height: h } = ctx.canvas;
+    const s = h / 4.8, X = (p) => w / 2 + p.x * s, Y = (p) => h * 0.46 + p.y * s;
+    ctx.lineCap = "round";
+    ctx.lineWidth = width;
+    for (const [i, j] of CONNECTIONS) {
+      if (pts[i].v < 0.3 || pts[j].v < 0.3) continue;
+      ctx.strokeStyle = bad.has(i) && bad.has(j) ? "#ff4d6d" : color;
+      ctx.beginPath();
+      ctx.moveTo(X(pts[i]), Y(pts[i]));
+      ctx.lineTo(X(pts[j]), Y(pts[j]));
+      ctx.stroke();
+    }
+    const n = pts[LM.NOSE];
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.arc(X(n), Y(n), s * 0.22, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  var SyncPlayer = class {
+    constructor({ ref, stu, curve, canvas, getBad, onTick }) {
+      Object.assign(this, { ref, stu, canvas, getBad, onTick });
+      this.map = buildTimeMap(curve);
+      this.start = curve[0].t;
+      this.end = curve[curve.length - 1].t;
+      this.refBody = bodyFrame(ref.frames);
+      this.stuBody = bodyFrame(stu.frames);
+      this.t = this.start;
+      this.speed = 1;
+      this.view = 0;
+      this.loop = null;
+      this.playing = false;
+      this.seek(this.start);
+    }
+    /** Va al instante t del alumno. refT fuerza el del maestro (p. ej. un tramo que falta). */
+    seek(t, refT = this.map(t)) {
+      this.t = clamp(t, this.start, this.end);
+      this.refT = refT;
+      if (this.loop) this.setLoop(true);
+      if (this.stu.video) this.stu.video.currentTime = this.t;
+      if (this.ref.video) this.ref.video.currentTime = refT;
+      this.draw();
+    }
+    setLoop(on) {
+      this.loop = on ? [Math.max(this.start, this.t - LOOP), Math.min(this.end, this.t + LOOP)] : null;
+    }
+    setSpeed(speed) {
+      this.speed = speed;
+      if (this.stu.video) this.stu.video.playbackRate = speed;
+    }
+    setView(view) {
+      this.view = view;
+      this.draw();
+    }
+    async play() {
+      if (this.playing) return;
+      if (this.t >= this.end - 0.05) this.seek(this.start);
+      this.playing = true;
+      this.last = performance.now();
+      if (this.stu.video) {
+        this.stu.video.playbackRate = this.speed;
+        try {
+          await this.stu.video.play();
+        } catch {
+          this.pause();
+          return;
+        }
+      }
+      if (this.playing) this.raf = requestAnimationFrame(() => this.tick());
+    }
+    pause() {
+      this.playing = false;
+      cancelAnimationFrame(this.raf);
+      this.stu.video?.pause();
+      this.ref.video?.pause();
+      this.draw();
+    }
+    tick() {
+      if (!this.playing) return;
+      const now = performance.now();
+      const video = this.stu.video;
+      if (!video) this.t += (now - this.last) / 1e3 * this.speed;
+      else if (!video.seeking) this.t = video.currentTime;
+      this.last = now;
+      if (this.loop && this.t >= this.loop[1]) {
+        const loop = this.loop;
+        this.loop = null;
+        this.seek(loop[0]);
+        this.loop = loop;
+        if (video?.paused) video.play().catch(() => {
+        });
+      } else if (this.t >= this.end || video?.ended) {
+        this.t = this.end;
+        this.pause();
+        return;
+      }
+      this.refT = this.map(this.t);
+      this.follow();
+      this.draw();
+      this.raf = requestAnimationFrame(() => this.tick());
+    }
+    /** Lleva el vídeo del maestro a su sitio: ajusta la velocidad y solo salta si se aleja. */
+    follow() {
+      const v = this.ref.video;
+      if (!v || v.seeking) return;
+      const drift = this.refT - v.currentTime;
+      if (Math.abs(drift) > 0.4) {
+        v.currentTime = this.refT;
+        return;
+      }
+      const slope = (this.map(this.t + 0.2) - this.map(this.t)) / 0.2;
+      const rate = slope * this.speed + drift * 2;
+      if (rate < 0.07) {
+        if (!v.paused) v.pause();
+        return;
+      }
+      v.playbackRate = clamp(rate, 0.07, 4);
+      if (v.paused && !v.ended) v.play().catch(() => {
+      });
+    }
+    draw() {
+      const c = this.canvas, dpr = window.devicePixelRatio || 1;
+      const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      }
+      const ctx = c.getContext("2d");
+      ctx.clearRect(0, 0, w, h);
+      drawSkeleton(ctx, project(poseAt(this.ref.frames, this.refT), this.refBody, this.view), "rgba(78,168,255,.75)", 7 * dpr);
+      drawSkeleton(ctx, project(poseAt(this.stu.frames, this.t), this.stuBody, this.view), "#38e8a1", 3 * dpr, this.getBad(this.t));
+      this.onTick(this.t, this.playing);
+    }
+  };
+
+  // js/draw.js
+  var OK = "#38e8a1";
+  var BAD = "#ff4d6d";
+  var POINT = "#ffffff";
+  function drawPose(ctx, raw, { bad = /* @__PURE__ */ new Set(), mirror = false } = {}) {
+    const { width: w, height: h } = ctx.canvas;
+    ctx.clearRect(0, 0, w, h);
+    if (!raw) return;
+    const X = (p) => (mirror ? 1 - p.x : p.x) * w;
+    const lw = Math.max(2, w / 220);
+    ctx.lineCap = "round";
+    for (const [a, b] of CONNECTIONS) {
+      const pa = raw[a], pb = raw[b];
+      if (!pa || !pb || (pa.visibility ?? 1) < 0.3 || (pb.visibility ?? 1) < 0.3) continue;
+      ctx.strokeStyle = bad.has(a) && bad.has(b) ? BAD : OK;
+      ctx.lineWidth = lw * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(X(pa), pa.y * h);
+      ctx.lineTo(X(pb), pb.y * h);
+      ctx.stroke();
+    }
+    for (let i = 11; i < raw.length; i++) {
+      const p = raw[i];
+      if ((p.visibility ?? 1) < 0.3) continue;
+      ctx.fillStyle = bad.has(i) ? BAD : POINT;
+      ctx.beginPath();
+      ctx.arc(X(p), p.y * h, lw * (bad.has(i) ? 2.4 : 1.4), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  function badLandmarks(diffs, threshold = 20) {
+    const s = /* @__PURE__ */ new Set();
+    if (!diffs) return s;
+    diffs.forEach((d, k) => {
+      if (Number.isFinite(d) && d > threshold) JOINTS[k].pts.forEach((i) => s.add(i));
+    });
+    return s;
+  }
+  function nearestIndex(frames, t) {
+    let lo = 0, hi = frames.length - 1;
+    if (hi < 0) return -1;
+    while (lo < hi) {
+      const m = lo + hi >> 1;
+      if (frames[m].t < t) lo = m + 1;
+      else hi = m;
+    }
+    if (lo > 0 && Math.abs(frames[lo - 1].t - t) < Math.abs(frames[lo].t - t)) lo--;
+    return Math.abs(frames[lo].t - t) < 0.5 ? lo : -1;
+  }
+  function attachOverlay(video, canvas, getFrames, getBad = () => /* @__PURE__ */ new Set()) {
+    const ctx = canvas.getContext("2d");
+    const render = () => {
+      const frames = getFrames();
+      if (!frames || !frames.length) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+      }
+      const i = nearestIndex(frames, video.currentTime);
+      drawPose(ctx, i >= 0 ? frames[i].raw : null, { bad: i >= 0 ? getBad(frames[i].t) : /* @__PURE__ */ new Set() });
+    };
+    let raf = 0;
+    const loop = () => {
+      render();
+      if (!video.paused && !video.ended) raf = requestAnimationFrame(loop);
+    };
+    video.addEventListener("play", () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(loop);
+    });
+    video.addEventListener("seeked", render);
+    video.addEventListener("loadeddata", render);
+    return render;
+  }
+  function drawCurve(canvas, curve, { cursor = null } = {}) {
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = canvas.clientWidth, cssH = canvas.clientHeight;
+    canvas.width = cssW * dpr;
+    canvas.height = cssH * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, cssW, cssH);
+    const pad = { l: 34, r: 8, t: 8, b: 20 };
+    const W = cssW - pad.l - pad.r, H = cssH - pad.t - pad.b;
+    const pts = curve.filter((c) => Number.isFinite(c.score));
+    if (!pts.length) return;
+    const t0 = curve[0].t, t1 = curve[curve.length - 1].t || 1;
+    const x = (t) => pad.l + (t - t0) / (t1 - t0 || 1) * W;
+    const y = (s) => pad.t + (1 - s / 100) * H;
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.fillStyle = "#8b93a7";
+    ctx.strokeStyle = "#2a3142";
+    ctx.lineWidth = 1;
+    for (const s of [0, 50, 100]) {
+      ctx.beginPath();
+      ctx.moveTo(pad.l, y(s));
+      ctx.lineTo(pad.l + W, y(s));
+      ctx.stroke();
+      ctx.fillText(String(s), 6, y(s) + 4);
+    }
+    const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + H);
+    grad.addColorStop(0, "rgba(56,232,161,0.35)");
+    grad.addColorStop(1, "rgba(56,232,161,0)");
+    ctx.beginPath();
+    ctx.moveTo(x(pts[0].t), y(0));
+    pts.forEach((p) => ctx.lineTo(x(p.t), y(p.score)));
+    ctx.lineTo(x(pts[pts.length - 1].t), y(0));
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.beginPath();
+    pts.forEach((p, i) => i ? ctx.lineTo(x(p.t), y(p.score)) : ctx.moveTo(x(p.t), y(p.score)));
+    ctx.strokeStyle = OK;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    if (cursor !== null) {
+      ctx.strokeStyle = "#ffd166";
+      ctx.beginPath();
+      ctx.moveTo(x(cursor), pad.t);
+      ctx.lineTo(x(cursor), pad.t + H);
+      ctx.stroke();
+    }
+    return { tFromX: (px) => t0 + (px - pad.l) / W * (t1 - t0) };
+  }
+
+  // js/app.js
+  var $ = (id) => document.getElementById(id);
+  var state = {
+    analyze: null,
+    // { name, url, frames, width, height }
+    ref: null,
+    // { name, url?, frames? }: url si hay vídeo, frames si ya está analizado
+    stu: null,
+    result: null,
+    cameraFrames: null
+  };
+  function status(msg, kind = "") {
+    const el = $("status");
+    if (!msg) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    el.className = `status ${kind}`;
+    el.textContent = msg;
+  }
+  function showTab(name) {
+    document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+    document.querySelectorAll(".tab").forEach((s) => s.hidden = s.id !== `tab-${name}`);
+    if (name !== "camara") stopCamera();
+    if (name !== "comparar") sync?.pause();
+  }
+  document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  function setPlayer(video, player, url) {
+    video.pause();
+    if (url) video.src = url;
+    else {
+      video.removeAttribute("src");
+      video.load();
+    }
+    player.hidden = !url;
+  }
+  function takeFile(input) {
+    const file = input.files[0];
+    input.value = "";
+    return file;
+  }
+  function kpi(value, label) {
+    return `<div class="kpi"><b>${value}</b><span>${label}</span></div>`;
+  }
+  function setScore(el, score) {
+    const ok = Number.isFinite(score);
+    el.textContent = ok ? score : "–";
+    el.style.borderColor = !ok ? "var(--line)" : score >= 75 ? "var(--accent)" : score >= 50 ? "var(--yellow)" : "var(--red)";
+  }
+  function bar(label, pct, suffix = "%", colored = false) {
+    const cls = !colored ? "" : pct >= 75 ? "" : pct >= 50 ? "mid" : "low";
+    return `<div class="bar"><span>${label}</span><div class="track"><div class="fill ${cls}" style="width:${Math.max(0, Math.min(100, pct))}%"></div></div><em>${pct}${suffix}</em></div>`;
+  }
+  var STANCE_COLORS = {
+    "Ap kubi (larga adelantada)": "#38e8a1",
+    "Dwit kubi (atrasada)": "#4ea8ff",
+    "Juchum seogi (jinete)": "#c77dff",
+    "Ap seogi (caminando)": "#ffd166",
+    "Moa / Naranhi seogi (pies juntos)": "#f4a261",
+    "Patada / apoyo a una pierna": "#ff4d6d",
+    "Transición": "#3a4256",
+    "Desconocida": "#20242e"
+  };
+  function download(name, data) {
+    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1e3);
+  }
+  function errorText(e) {
+    if (e.name === "NotAllowedError") return "No hay permiso para usar la cámara. Actívalo en los ajustes del navegador.";
+    if (e.name === "NotFoundError") return "No se ha encontrado ninguna cámara.";
+    if (e.name === "NotReadableError") return "Otra aplicación está usando la cámara.";
+    return e.message || String(e);
+  }
+  function showError(e) {
+    console.error(e);
+    status(`Error: ${errorText(e)}`, "error");
+  }
+  var job = null;
+  var cancelJob = () => job?.abort();
+  async function runJob(prefix, fn) {
+    if (job) return;
+    stopCamera();
+    const mine = job = new AbortController();
+    const prog = $(`${prefix}-progress`), cancel = $(`${prefix}-cancel`);
+    $("a-run").disabled = $("c-run").disabled = $("l-start").disabled = true;
+    prog.value = 0;
+    prog.hidden = cancel.hidden = false;
+    try {
+      status("Cargando el modelo de detección de postura…");
+      await getLandmarker();
+      await fn(mine.signal, (p) => prog.value = p);
+    } catch (e) {
+      if (e.name === "AbortError") status("Análisis cancelado.");
+      else showError(e);
+    } finally {
+      job = null;
+      prog.hidden = cancel.hidden = true;
+      $("l-start").disabled = false;
+      updateButtons();
+    }
+  }
+  function updateButtons() {
+    $("a-run").disabled = !!job || !state.analyze;
+    $("c-run").disabled = !!job || !(state.ref && state.stu);
+  }
+  $("a-cancel").addEventListener("click", cancelJob);
+  $("c-cancel").addEventListener("click", cancelJob);
+  function renderSummary(sum, prefix) {
+    const s = sum.stats;
+    $(`${prefix}-kpis`).innerHTML = [
+      kpi(formatTime(s.duracion), "Duración"),
+      kpi(s.patadas, "Patadas"),
+      kpi(kickLevel(s.alturaPatadaMedia), "Altura media de patada"),
+      kpi(Number.isFinite(s.inclinacionMedia) ? `${Math.round(s.inclinacionMedia)}°` : "–", "Inclinación del tronco"),
+      kpi(s.rodillaApKubi ? `${Math.round(s.rodillaApKubi)}°` : "–", "Rodilla en ap kubi"),
+      kpi(s.rodillaJuchum ? `${Math.round(s.rodillaJuchum)}°` : "–", "Rodillas en juchum")
+    ].join("");
+    $(`${prefix}-tips`).innerHTML = sum.tips.map((t) => `<li>${t}</li>`).join("");
+  }
+  var aVideo = $("a-video");
+  var renderA = attachOverlay(aVideo, $("a-canvas"), () => state.analyze?.frames);
+  $("a-file").addEventListener("change", (e) => {
+    const file = takeFile(e.target);
+    if (!file) return;
+    cancelJob();
+    if (state.analyze && state.analyze.url !== state.ref?.url) URL.revokeObjectURL(state.analyze.url);
+    state.analyze = { name: file.name, url: URL.createObjectURL(file) };
+    setPlayer(aVideo, $("a-player"), state.analyze.url);
+    $("a-results").hidden = $("a-moves").hidden = true;
+    status("");
+    updateButtons();
+  });
+  $("a-poomsae").append(...Object.keys(POOMSAE).map((name) => new Option(name)));
+  $("a-poomsae").addEventListener("change", () => {
+    const moves = POOMSAE[$("a-poomsae").value];
+    $("a-sequence").hidden = !moves;
+    if (moves) {
+      $("a-sequence").querySelector("ol").innerHTML = moves.map((m) => `<li>${m.tech} · ${moveDetail(m)}</li>`).join("");
+    }
+    renderMoves();
+  });
+  var moveDetail = (m) => [STANCE_NAMES[m.stance], DIRECTION_NAMES[m.dir]].filter(Boolean).join(", ");
+  function renderMoves() {
+    const name = $("a-poomsae").value, frames = state.analyze?.frames;
+    $("a-moves").hidden = !(name && frames);
+    if (!name || !frames) return;
+    const r = evaluatePoomsae(frames, POOMSAE[name]);
+    const guess = guessPoomsae(frames);
+    const warnings = [];
+    if (guess.name !== name && guess.fit < 0.3 && guess.fit < r.fit * 0.7) warnings.push(`Este vídeo se parece más a ${guess.name}. ¿Has elegido el poomsae correcto?`);
+    else if (!r.reliable) warnings.push("Reconozco muy pocos movimientos, así que no doy nota. Comprueba que has elegido el poomsae correcto, que empiezas mirando a la cámara y que se te ve entero.");
+    if (r.mirrored) warnings.push("Los giros van hacia el lado contrario: el vídeo está en espejo o has empezado por el otro lado. Lo he tenido en cuenta al evaluar.");
+    $("m-warning").hidden = !warnings.length;
+    $("m-warning").textContent = warnings.join(" ");
+    $("m-title").textContent = name;
+    setScore($("m-score"), r.reliable ? r.score : NaN);
+    const count = (s) => r.moves.filter((m) => m.status === s).length;
+    $("m-summary").textContent = `${count("bien")} bien · ${count("mejorable")} por mejorar · ${count("revisar")} por revisar · ${count("no")} sin encontrar. Se revisan la posición, la dirección, la altura de los brazos y las patadas.`;
+    $("m-list").innerHTML = r.moves.map((m) => `<li><button class="${m.status}" ${m.t === null ? "disabled" : `data-t="${m.t}"`}>
+    <span class="n">${m.n}</span><span>${m.tech}</span><span>${m.t === null ? "–" : `${formatTime(m.t)} · ${m.score}`}</span>
+    <small>${moveDetail(m)}</small>${m.issues.map((x) => `<small class="issue">${x}</small>`).join("")}${m.doubtful ? "<small>Medida poco precisa: la pierna apunta hacia la cámara o en sentido contrario. Compruébalo en el vídeo.</small>" : ""}</button></li>`).join("");
+  }
+  $("m-list").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-t]");
+    if (!b) return;
+    $("m-list").querySelector("[aria-current]")?.removeAttribute("aria-current");
+    b.setAttribute("aria-current", "true");
+    aVideo.pause();
+    aVideo.currentTime = Number(b.dataset.t);
+    $("a-player").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  $("a-run").addEventListener("click", () => {
+    const src = state.analyze;
+    const fps = Math.max(Number($("a-fps").value), $("a-poomsae").value ? 10 : 0);
+    return runJob("a", async (signal, onProgress) => {
+      status("Analizando el vídeo fotograma a fotograma…");
+      const { frames, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal });
+      if (frames.length < 3) throw new Error("No se ha detectado a ninguna persona. Prueba con un vídeo donde se vea todo el cuerpo.");
+      state.analyze = { ...src, frames, width, height };
+      const sum = summarize(frames);
+      renderSummary(sum, "a");
+      $("a-stances").innerHTML = Object.entries(sum.stancePct).map(([k, v]) => bar(k, v)).join("");
+      const total = sum.stats.duracion || 1;
+      $("a-timeline").innerHTML = sum.timeline.map((seg) => {
+        const w = Math.max(0.3, (seg.end - seg.start + 0.1) / total * 100);
+        return `<div style="flex:${w};background:${STANCE_COLORS[seg.stance]}" title="${formatTime(seg.start)} · ${seg.stance}" data-t="${seg.start}"></div>`;
+      }).join("");
+      const used = [...new Set(sum.timeline.map((s) => s.stance))];
+      const legend = document.querySelector("#a-results .legend") || Object.assign(document.createElement("div"), { className: "legend" });
+      legend.innerHTML = used.map((s) => `<span><i style="background:${STANCE_COLORS[s]}"></i>${s}</span>`).join("");
+      $("a-timeline").after(legend);
+      $("a-results").hidden = false;
+      renderMoves();
+      renderA();
+      status(`Listo: ${frames.length} fotogramas con postura detectada.`);
+    });
+  });
+  $("a-timeline").addEventListener("click", (e) => {
+    const t = e.target.dataset.t;
+    if (t !== void 0) aVideo.currentTime = Number(t);
+  });
+  $("a-save-ref").addEventListener("click", () => {
+    const a = state.analyze;
+    if (!a?.frames) return;
+    download(`${a.name.replace(/\.[^.]+$/, "")}.referencia.json`, serializeFrames(a.frames, { nombre: a.name }));
+  });
+  $("a-use-ref").addEventListener("click", () => {
+    const a = state.analyze;
+    if (!a?.frames) return;
+    setSource("ref", { name: a.name, url: a.url, frames: a.frames }, `Desde «Analizar»: ${a.name} · ${a.frames.length} fotogramas`);
+    showTab("comparar");
+  });
+  var refVideo = $("c-ref-video");
+  var stuVideo = $("c-stu-video");
+  var renderRef = attachOverlay(refVideo, $("c-ref-canvas"), () => state.ref?.frames);
+  var badAt = (t) => {
+    const curve = state.result?.curve;
+    const i = curve ? nearestIndex(curve, t) : -1;
+    return i >= 0 ? badLandmarks(curve[i].diffs) : /* @__PURE__ */ new Set();
+  };
+  var renderStu = attachOverlay(stuVideo, $("c-stu-canvas"), () => state.stu?.frames, badAt);
+  var sync = null;
+  function openSync(result) {
+    closeSync();
+    $("c-sync").hidden = false;
+    $("c-players").classList.add("synced");
+    refVideo.controls = stuVideo.controls = false;
+    let lastCurve = 0;
+    sync = new SyncPlayer({
+      ref: { frames: state.ref.frames, video: state.ref.url ? refVideo : null },
+      stu: { frames: state.stu.frames, video: state.stu.url ? stuVideo : null },
+      curve: result.curve,
+      canvas: $("s-canvas"),
+      getBad: badAt,
+      onTick: (t, playing) => {
+        $("s-seek").value = t;
+        $("s-time").textContent = `${t.toFixed(1)} s`;
+        $("s-play").textContent = playing ? "⏸ Pausa" : "▶ Reproducir";
+        if (playing && performance.now() - lastCurve < 100) return;
+        lastCurve = performance.now();
+        redrawCurve(t);
+      }
+    });
+    $("s-seek").min = sync.start;
+    $("s-seek").max = sync.end;
+    $("s-seek").value = sync.t;
+    $("s-loop").checked = false;
+    sync.setSpeed(Number($("s-speed").value));
+    sync.setView(Number($("s-view").value));
+  }
+  function closeSync() {
+    sync?.pause();
+    sync = null;
+    $("c-sync").hidden = true;
+    $("c-players").classList.remove("synced");
+    for (const v of [refVideo, stuVideo]) {
+      v.controls = true;
+      v.playbackRate = 1;
+    }
+  }
+  $("s-play").addEventListener("click", () => sync.playing ? sync.pause() : sync.play());
+  for (const [id, d] of [["s-back", -0.1], ["s-next", 0.1]]) {
+    $(id).addEventListener("click", () => {
+      sync.pause();
+      sync.seek(sync.t + d);
+    });
+  }
+  $("s-seek").addEventListener("input", (e) => {
+    sync.pause();
+    sync.seek(Number(e.target.value));
+  });
+  $("s-speed").addEventListener("change", (e) => sync.setSpeed(Number(e.target.value)));
+  $("s-loop").addEventListener("change", (e) => sync.setLoop(e.target.checked));
+  $("s-view").addEventListener("input", (e) => {
+    $("s-angle").textContent = `${e.target.value}°`;
+    sync.setView(Number(e.target.value));
+  });
+  function setSource(which, source, info) {
+    cancelJob();
+    const old = state[which];
+    if (old?.url && old.url !== source.url && old.url !== state.analyze?.url) URL.revokeObjectURL(old.url);
+    closeSync();
+    state[which] = source;
+    state.result = null;
+    $("c-results").hidden = true;
+    $(`c-${which}-info`).textContent = info;
+    setPlayer(which === "ref" ? refVideo : stuVideo, $(`c-${which}-player`), source.url);
+    status("");
+    updateButtons();
+  }
+  for (const which of ["ref", "stu"]) {
+    $(`c-${which}-file`).addEventListener("change", (e) => {
+      const f = takeFile(e.target);
+      if (f) setSource(which, { name: f.name, url: URL.createObjectURL(f) }, f.name);
+    });
+  }
+  $("c-ref-json").addEventListener("change", async (e) => {
+    const f = takeFile(e.target);
+    if (!f) return;
+    try {
+      let json;
+      try {
+        json = JSON.parse(await f.text());
+      } catch {
+        throw new Error("no es un archivo JSON válido.");
+      }
+      const frames = deserializeFrames(json);
+      setSource("ref", { name: f.name, frames }, `Archivo ${f.name} · ${frames.length} fotogramas`);
+    } catch (err) {
+      status(`No se pudo leer la referencia: ${err.message}`, "error");
+    }
+  });
+  $("c-run").addEventListener("click", () => {
+    const { ref, stu } = state;
+    return runJob("c", async (signal, onProgress) => {
+      const pending = [[ref, "la referencia"], [stu, "al alumno"]].filter(([s]) => !s.frames);
+      for (const [i, [source, who]] of pending.entries()) {
+        status(`Analizando ${who}…`);
+        const { frames } = await extractFromVideo(source.url, { signal, onProgress: (p) => onProgress((i + p) / pending.length) });
+        if (!frames.length) throw new Error(`No se ha detectado a ninguna persona al analizar ${who}.`);
+        source.frames = frames;
+      }
+      status("Comparando los movimientos…");
+      await new Promise((r) => setTimeout(r, 20));
+      if (signal.aborted) throw new DOMException("Cancelado", "AbortError");
+      state.result = compare(ref.frames, stu.frames);
+      renderComparison(state.result);
+      openSync(state.result);
+      if (ref.url) renderRef();
+      if (stu.url) renderStu();
+      status("");
+    });
+  });
+  function renderComparison(r) {
+    setScore($("c-score"), r.score);
+    const pct = Math.round((r.ritmo - 1) * 100);
+    const ritmo = Math.abs(pct) < 8 ? "Ritmo muy parecido al de la referencia." : pct > 0 ? `Vas un ${pct}% más lento que la referencia.` : `Vas un ${-pct}% más rápido que la referencia.`;
+    $("c-summary").textContent = `${ritmo} Referencia ${r.refDur.toFixed(1)} s · Alumno ${r.stuDur.toFixed(1)} s.`;
+    $("c-joints").innerHTML = r.joints.filter((j) => j.score !== null).map((j) => bar(j.name, j.score, "", true)).join("");
+    const missing = r.missing.map((m) => `<li class="warn" data-t="${m.t}" data-reft="${m.from}"><time>${formatTime(m.t)}</time>Falta un tramo: lo que hace la referencia de ${formatTime(m.from)} a ${formatTime(m.to)}.</li>`).join("");
+    $("c-moments").innerHTML = missing + (r.moments.length ? r.moments.map((m) => `<li data-t="${m.t}" data-reft="${m.refT}"><time>${formatTime(m.t)}</time>${m.text}</li>`).join("") : missing ? "" : "<li>No hay errores importantes. ¡Muy bien!</li>");
+    $("c-results").hidden = false;
+    redrawCurve();
+  }
+  var curveMap = null;
+  function redrawCurve(cursor = null) {
+    if (!state.result) return;
+    curveMap = drawCurve($("c-curve"), state.result.curve, { cursor });
+  }
+  function seekBoth(t, refT) {
+    sync?.pause();
+    sync?.seek(t, refT);
+    $("c-players").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  $("c-moments").addEventListener("click", (e) => {
+    const li = e.target.closest("li[data-t]");
+    if (li) seekBoth(Number(li.dataset.t), Number(li.dataset.reft));
+  });
+  $("c-curve").addEventListener("click", (e) => {
+    if (!curveMap || !state.result) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const t = curveMap.tFromX(e.clientX - rect.left);
+    const c = state.result.curve.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a);
+    seekBoth(c.t, c.refT);
+  });
+  window.addEventListener("resize", () => sync?.draw());
+  var lVideo = $("l-video");
+  var lCanvas = $("l-canvas");
+  var lCtx = lCanvas.getContext("2d");
+  var MAX_RECORDING = 300;
+  var stream = null;
+  var recording = false;
+  var recFrames = [];
+  var recStart = 0;
+  var session = 0;
+  async function startCamera() {
+    if (job) return;
+    const mine = ++session;
+    $("l-start").disabled = true;
+    $("l-stop").disabled = false;
+    try {
+      status("Cargando el modelo de detección de postura…");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("La cámara solo funciona en https:// o en localhost.");
+      await getLandmarker();
+      if (mine !== session) return;
+      const s = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+      if (mine !== session) {
+        s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream = s;
+      lVideo.srcObject = s;
+      await lVideo.play();
+      if (mine !== session) return;
+      $("l-rec").disabled = false;
+      status("");
+      await liveLoop(mine);
+    } catch (e) {
+      if (mine !== session) return;
+      stopCamera();
+      showError(e);
+    }
+  }
+  function stopCamera() {
+    session++;
+    if (recording) toggleRecording();
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    lVideo.srcObject = null;
+    lCtx.clearRect(0, 0, lCanvas.width, lCanvas.height);
+    $("l-stance").textContent = "—";
+    $("l-start").disabled = !!job;
+    $("l-rec").disabled = true;
+    $("l-stop").disabled = true;
+  }
+  async function liveLoop(mine) {
+    let last = performance.now();
+    while (mine === session) {
+      if (lVideo.readyState >= 2 && lVideo.videoWidth) {
+        if (lCanvas.width !== lVideo.videoWidth || lCanvas.height !== lVideo.videoHeight) {
+          lCanvas.width = lVideo.videoWidth;
+          lCanvas.height = lVideo.videoHeight;
+        }
+        const now = performance.now();
+        const pose = await detect(lVideo, now - last);
+        last = now;
+        if (mine !== session) return;
+        drawPose(lCtx, pose?.raw);
+        const f = pose && frameFeatures(pose.lm);
+        $("l-stance").textContent = f ? classifyStance(f) : "No te veo";
+        if (f) {
+          $("l-angles").innerHTML = JOINTS.map((j) => `<div><span>${j.name}</span><b>${Number.isFinite(f[j.key]) ? Math.round(f[j.key]) + "°" : "–"}</b></div>`).join("");
+        }
+        if (recording) {
+          const t = (now - recStart) / 1e3;
+          if (pose && t >= 0) recFrames.push({ t, ...pose });
+          if (t > MAX_RECORDING) toggleRecording();
+        }
+      }
+      await new Promise(requestAnimationFrame);
+    }
+  }
+  function toggleRecording() {
+    recording = !recording;
+    $("l-stance").classList.toggle("rec", recording);
+    $("l-rec").textContent = recording ? "■ Parar" : "● Grabar";
+    if (recording) {
+      recFrames = [];
+      recStart = performance.now();
+      $("l-results").hidden = true;
+    } else if (recFrames.length > 3) {
+      state.cameraFrames = recFrames;
+      renderSummary(summarize(recFrames), "l");
+      $("l-results").hidden = false;
+    } else {
+      status("La grabación no contiene ninguna postura. Colócate dentro del encuadre y repite.", "error");
+    }
+  }
+  $("l-start").addEventListener("click", startCamera);
+  $("l-stop").addEventListener("click", stopCamera);
+  $("l-rec").addEventListener("click", toggleRecording);
+  for (const [button, which] of [["l-to-ref", "ref"], ["l-to-stu", "stu"]]) {
+    $(button).addEventListener("click", () => {
+      if (!state.cameraFrames) return;
+      setSource(which, { name: "Cámara", frames: state.cameraFrames }, `Grabación de cámara · ${state.cameraFrames.length} fotogramas`);
+      showTab("comparar");
+    });
+  }
+})();
+</script>
+</body>
+</html>

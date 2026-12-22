@@ -22,15 +22,15 @@ Web app para analizar poomsae de taekwondo con detección de postura. Funciona e
 
 ## Cómo usarla
 
-No necesita compilación. Sirve la carpeta con cualquier servidor estático:
+Descarga `AnalizarPoomsae.html` y ábrelo con doble clic en Chrome o Edge. No hay que instalar nada. Hace falta internet para descargar el detector de postura.
+
+Para tocar el código, sirve la carpeta con cualquier servidor estático y abre http://localhost:8080:
 
 ```bash
 npx serve -l 8080 .
 ```
 
-y abre http://localhost:8080. También se puede publicar con **GitHub Pages**: en Settings → Pages, elige la rama `main` y la carpeta raíz.
-
-> La cámara solo funciona en `https://` o en `localhost`.
+Después de cambiar algo, regenera el archivo único con `npm install` y `npm run build`.
 
 ### Consejos para grabar
 
