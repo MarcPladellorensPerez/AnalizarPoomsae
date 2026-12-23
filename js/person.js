@@ -14,7 +14,7 @@ export function boxOf(raw, W, H) {
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
 }
-const sizeOf = (b) => Math.max(b.w, b.h);
+export const sizeOf = (b) => Math.max(b.w, b.h);
 /** Distancia entre dos cajas, en alturas de persona. */
 export const gap = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy) / Math.max(sizeOf(a), sizeOf(b), 1);
 
@@ -95,6 +95,40 @@ export function boxAt(path, t) {
   return Object.fromEntries(['cx', 'cy', 'w', 'h'].map((k) => [k, a.box[k] + (b.box[k] - a.box[k]) * q]));
 }
 
+/** Por debajo de esta proporción respecto a los cuerpos principales, es gente del fondo. */
+export const SMALL = 0.58;
+
+/**
+ * Comprueba si cada seguimiento está sobre alguien que hace el poomsae y no sobre el público.
+ * people: [{ box, ok }], ok = la está viendo; found: [{ box, score }], todos los cuerpos del fotograma.
+ * Devuelve, para cada persona, { state: 'ok' | 'move' | 'wrong' | 'unknown', box }.
+ */
+export function reassign(people, found) {
+  const bodies = dedupe(found.filter((c) => c.score >= 0.12));
+  const sizes = bodies.map((c) => sizeOf(c.box)).sort((a, b) => b - a);
+  const followed = bodies.filter((c) => people.some((p) => p.ok && gap(p.box, c.box) < 0.35)).map((c) => sizeOf(c.box));
+  // Se mira el segundo más grande, o el mayor de los ya seguidos: alguien que cruza muy cerca
+  // de la cámara no cambia la referencia.
+  const main = followed.length ? Math.max(sizes[1] ?? 0, ...followed) : sizes[0];
+  if (!main) return people.map(() => ({ state: 'unknown' }));
+  const right = (b) => sizeOf(b) >= main * SMALL && sizeOf(b) <= main * 1.8;
+  const free = new Set(bodies.filter((c) => right(c.box)));
+  const out = people.map((p) => {
+    if (!p.ok) return { state: 'unknown' };
+    const here = bodies.filter((c) => gap(c.box, p.box) < 0.35).sort((a, b) => gap(a.box, p.box) - gap(b.box, p.box))[0];
+    if (!right((here ?? p).box)) return { state: 'wrong' };
+    if (here && !free.delete(here)) return { state: 'wrong' }; // ya la sigue otro
+    return { state: 'ok' };
+  });
+  // A quien le falta sitio, el cuerpo libre más cercano.
+  const pairs = people.flatMap((p, k) => (out[k].state === 'ok' ? [] : [...free].map((c) => ({ k, c, d: gap(p.box, c.box) }))));
+  for (const { k, c } of pairs.sort((a, b) => a.d - b.d)) {
+    if (out[k].box || !free.delete(c)) continue;
+    out[k] = { state: out[k].state === 'wrong' ? 'wrong' : 'move', box: c.box };
+  }
+  return out;
+}
+
 /** Cosas que parecen un cuerpo pero no se mueven en todo el vídeo: nunca se deben seguir. */
 export function stillObjects(samples, paths) {
   const still = samples.flatMap((s) => s.found.filter((c) => c.motion < 0.015).map((c) => c.box));
@@ -113,7 +147,11 @@ export function stillObjects(samples, paths) {
  * Se busca la que mejor se ve, se retiran sus detecciones y se repite.
  */
 export function choosePaths(samples, max = 6) {
-  let rest = samples.map((s) => ({ ...s, found: [...s.found] }));
+  // El público del fondo se ve bastante más pequeño que quienes hacen el poomsae.
+  let rest = samples.map((s) => {
+    const largest = Math.max(0, ...s.found.filter((c) => c.motion >= 0.015 && c.score >= 0.12).map((c) => sizeOf(c.box)));
+    return { ...s, found: s.found.filter((c) => sizeOf(c.box) >= largest * SMALL) };
+  });
   const people = [];
   let reference = 0;
   while (people.length < max) {

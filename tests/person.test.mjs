@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tiles, choosePath, choosePaths, stillObjects, Follower, dedupe, bodyScore } from '../js/person.js';
+import { tiles, choosePath, choosePaths, stillObjects, reassign, Follower, dedupe, bodyScore } from '../js/person.js';
 
 const W = 1280, H = 720;
 const box = (cx, cy, h = 260) => ({ cx, cy, w: h * 0.35, h });
@@ -124,4 +124,27 @@ test('los objetos quietos se identifican para no seguirlos nunca', () => {
   const wall = body(objects[0]), f = new Follower(() => [wall], W, H, { track: () => [wall], reset() {} });
   f.start(box(1130, 260, 150));
   for (let i = 0; i < 20; i++) assert.equal(f.step({}, objects.map((b) => ({ box: b, seen: true }))), null);
+});
+
+test('el público del fondo no cuenta como participante', () => {
+  const samples = crowd(2);
+  for (const s of samples) for (const x of [900, 1000, 1080]) s.found.push({ box: box(x, 300, 140), score: 0.8, motion: 0.12 });
+  const paths = choosePaths(samples);
+  assert.equal(paths.length, 2);
+  assert.ok(paths.every((p) => p.every((q) => q.box.h > 200)));
+});
+
+test('un seguimiento que ha caído en el público vuelve a quien hace el poomsae', () => {
+  // Cajas reales de un vídeo de parejas: dos competidores en primer plano y público detrás.
+  const boy = { cx: 267, cy: 497, w: 194, h: 624 }, girl = { cx: 881, cy: 542, w: 169, h: 621 }, crowdBox = { cx: 1240, cy: 550, w: 70, h: 340 };
+  const found = [{ box: boy, score: 0.28 }, { box: girl, score: 0.23 }, { box: crowdBox, score: 0.7 }];
+  const [a, b] = reassign([{ box: boy, ok: true }, { box: crowdBox, ok: true }], found);
+  assert.equal(a.state, 'ok');
+  assert.equal(b.state, 'wrong');
+  assert.equal(b.box, girl);
+  // Tras un cambio de plano, cada uno al más cercano.
+  const moved = reassign([{ box: { ...boy, cx: 420 }, ok: false }, { box: { ...girl, cx: 1000 }, ok: false }], found);
+  assert.deepEqual(moved.map((m) => m.box), [boy, girl]);
+  // Si no se ve a la segunda, no se le asigna alguien del público.
+  assert.equal(reassign([{ box: boy, ok: true }, { box: girl, ok: false }], [found[0], { box: { ...boy, cx: 900 }, score: 0.05 }, found[2]])[1].box?.h ?? 0, 0);
 });

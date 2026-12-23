@@ -1554,6 +1554,29 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
     const a = path[i - 1], b = path[i], q = (t - a.t) / (b.t - a.t);
     return Object.fromEntries(["cx", "cy", "w", "h"].map((k) => [k, a.box[k] + (b.box[k] - a.box[k]) * q]));
   }
+  var SMALL = 0.58;
+  function reassign(people, found) {
+    const bodies = dedupe(found.filter((c) => c.score >= 0.12));
+    const sizes = bodies.map((c) => sizeOf(c.box)).sort((a, b) => b - a);
+    const followed = bodies.filter((c) => people.some((p) => p.ok && gap(p.box, c.box) < 0.35)).map((c) => sizeOf(c.box));
+    const main = followed.length ? Math.max(sizes[1] ?? 0, ...followed) : sizes[0];
+    if (!main) return people.map(() => ({ state: "unknown" }));
+    const right = (b) => sizeOf(b) >= main * SMALL && sizeOf(b) <= main * 1.8;
+    const free = new Set(bodies.filter((c) => right(c.box)));
+    const out = people.map((p) => {
+      if (!p.ok) return { state: "unknown" };
+      const here = bodies.filter((c) => gap(c.box, p.box) < 0.35).sort((a, b) => gap(a.box, p.box) - gap(b.box, p.box))[0];
+      if (!right((here ?? p).box)) return { state: "wrong" };
+      if (here && !free.delete(here)) return { state: "wrong" };
+      return { state: "ok" };
+    });
+    const pairs = people.flatMap((p, k) => out[k].state === "ok" ? [] : [...free].map((c) => ({ k, c, d: gap(p.box, c.box) })));
+    for (const { k, c } of pairs.sort((a, b) => a.d - b.d)) {
+      if (out[k].box || !free.delete(c)) continue;
+      out[k] = { state: out[k].state === "wrong" ? "wrong" : "move", box: c.box };
+    }
+    return out;
+  }
   function stillObjects(samples, paths) {
     const still = samples.flatMap((s) => s.found.filter((c) => c.motion < 0.015).map((c) => c.box));
     const out = [];
@@ -1566,7 +1589,10 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
     return out;
   }
   function choosePaths(samples, max = 6) {
-    let rest = samples.map((s) => ({ ...s, found: [...s.found] }));
+    let rest = samples.map((s) => {
+      const largest = Math.max(0, ...s.found.filter((c) => c.motion >= 0.015 && c.score >= 0.12).map((c) => sizeOf(c.box)));
+      return { ...s, found: s.found.filter((c) => sizeOf(c.box) >= largest * SMALL) };
+    });
     const people = [];
     let reference = 0;
     while (people.length < max) {
@@ -1758,7 +1784,7 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
     const W = video.videoWidth, H = video.videoHeight;
     const small = Object.assign(document.createElement("canvas"), { width: GW, height: GH });
     const ctx = small.getContext("2d", { willReadFrequently: true });
-    const count = everyone ? Math.min(16, Math.max(12, Math.ceil(dur / 4))) : SAMPLES;
+    const count = everyone ? Math.min(24, Math.max(12, Math.ceil(dur / 4))) : SAMPLES;
     const times = Array.from({ length: count }, (_, i) => dur * (i + 0.25) / count);
     if (hint) times.push(Math.min(hint.t, dur * 0.999));
     times.sort((a, b) => a - b);
@@ -1828,23 +1854,52 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
       for (const [k, path] of paths.entries()) {
         const follower = new Follower(detectIn, W, H, trackWith(await lmk.tracker(k)));
         follower.start(path[0].box);
-        people.push({ path, follower, found: [], next: 0 });
+        people.push({ path, follower, found: [], next: 0, sure: false, checked: -1, size: 0, small: 0 });
       }
+      let review = 0;
+      const check = (t) => {
+        const visible2 = findAll(detectIn, video, W, H).filter((c) => !objects.some((o) => gap(o, c.box) < 0.2));
+        const result = reassign(people.map((p) => ({ box: p.follower.box, ok: p.sure && !p.follower.lost })), visible2);
+        result.forEach(({ state: state2, box }, k) => {
+          const p = people[k];
+          const now = box ?? (state2 === "ok" ? p.follower.box : null);
+          const shrunk = now && sizeOf(now) < p.size * SMALL && p.small++ < 3;
+          if (state2 === "wrong" || shrunk) {
+            p.found = p.found.filter((f) => f.t <= p.checked);
+            p.sure = false;
+          }
+          if (!now || shrunk) return;
+          if (box) {
+            p.follower.start(box);
+            p.sure = true;
+          }
+          Object.assign(p, { checked: t, size: sizeOf(now), small: 0 });
+        });
+        review = t + (people.every((p) => p.sure && !p.follower.lost) ? 1 : 0.4);
+      };
       const total = Math.ceil(dur * fps - 1e-6);
       for (let i = 0; i < total; i++) {
         const t = i * step;
         for (const p of people) {
           while (p.next < p.path.length && p.path[p.next].t <= t + step / 2) {
             const { box } = p.path[p.next];
-            if (p.follower.lost > 2 || gap(p.follower.box, box) > 0.8) p.follower.start(box);
+            const taken = people.some((o) => o !== p && o.sure && !o.follower.lost && gap(o.follower.box, box) < 0.35);
+            if (!taken && (!p.sure || p.follower.lost > 2 || gap(p.follower.box, box) > 0.8)) {
+              p.follower.start(box);
+              p.sure = true;
+            }
             p.next++;
           }
-          p.follower.expect(boxAt(p.path, t));
+          if (dur / p.path.length < 5) p.follower.expect(boxAt(p.path, t));
           p.seen = false;
         }
         await seek(video, t, signal);
+        const lost = people.some((p) => !p.sure || p.follower.lost > 1);
+        if (people.length < 2) people[0].sure = true;
+        else if (t >= review || lost && t >= review - 0.6) check(t);
         for (const p of people) {
-          const others = people.filter((o) => o !== p).map((o) => ({ box: o.follower.box, seen: o.seen })).concat(objects.map((box) => ({ box, seen: true })));
+          if (!p.sure) continue;
+          const others = people.filter((o) => o !== p && o.sure).map((o) => ({ box: o.follower.box, seen: o.seen })).concat(objects.map((box) => ({ box, seen: true })));
           const pose = p.follower.step(video, others);
           p.seen = !!pose;
           if (pose) p.found.push({ t, ...pose });

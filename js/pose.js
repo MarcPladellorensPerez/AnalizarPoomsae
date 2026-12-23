@@ -1,6 +1,6 @@
 // Envoltorio de MediaPipe Pose Landmarker (se carga desde CDN, se ejecuta en el navegador).
 import { toWorld } from './analysis.js';
-import { tiles, dedupe, choosePath, choosePaths, stillObjects, boxAt, gap, Follower, boxOf, bodyScore, motionIn, smooth } from './person.js';
+import { tiles, dedupe, choosePath, choosePaths, stillObjects, reassign, sizeOf, SMALL, boxAt, gap, Follower, boxOf, bodyScore, motionIn, smooth } from './person.js';
 
 const VERSION = '0.10.14';
 const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}`;
@@ -102,7 +102,7 @@ async function locate(video, dur, detectIn, { hint, everyone, signal, onProgress
   const W = video.videoWidth, H = video.videoHeight;
   const small = Object.assign(document.createElement('canvas'), { width: GW, height: GH });
   const ctx = small.getContext('2d', { willReadFrequently: true });
-  const count = everyone ? Math.min(16, Math.max(12, Math.ceil(dur / 4))) : SAMPLES;
+  const count = everyone ? Math.min(24, Math.max(12, Math.ceil(dur / 4))) : SAMPLES;
   const times = Array.from({ length: count }, (_, i) => (dur * (i + 0.25)) / count);
   if (hint) times.push(Math.min(hint.t, dur * 0.999));
   times.sort((a, b) => a - b);
@@ -182,8 +182,27 @@ export async function extractFromVideo(url, { fps = 10, onProgress, signal, hint
     for (const [k, path] of paths.entries()) {
       const follower = new Follower(detectIn, W, H, trackWith(await lmk.tracker(k)));
       follower.start(path[0].box);
-      people.push({ path, follower, found: [], next: 0 });
+      people.push({ path, follower, found: [], next: 0, sure: false, checked: -1, size: 0, small: 0 });
     }
+    // Con varias personas se repasa a menudo quién es quién: en una retransmisión la cámara
+    // se mueve o cambia de plano, y un seguimiento podría acabar sobre el público.
+    let review = 0;
+    const check = (t) => {
+      const visible = findAll(detectIn, video, W, H).filter((c) => !objects.some((o) => gap(o, c.box) < 0.2));
+      const result = reassign(people.map((p) => ({ box: p.follower.box, ok: p.sure && !p.follower.lost })), visible);
+      result.forEach(({ state, box }, k) => {
+        const p = people[k];
+        // Lo seguido desde el último repaso era de otra persona.
+        const now = box ?? (state === 'ok' ? p.follower.box : null);
+        // Si de golpe es mucho más pequeña, o se ha alejado la cámara o es alguien del fondo: se espera.
+        const shrunk = now && sizeOf(now) < p.size * SMALL && p.small++ < 3;
+        if (state === 'wrong' || shrunk) { p.found = p.found.filter((f) => f.t <= p.checked); p.sure = false; }
+        if (!now || shrunk) return;
+        if (box) { p.follower.start(box); p.sure = true; }
+        Object.assign(p, { checked: t, size: sizeOf(now), small: 0 });
+      });
+      review = t + (people.every((p) => p.sure && !p.follower.lost) ? 1 : 0.4);
+    };
     const total = Math.ceil(dur * fps - 1e-6);
     for (let i = 0; i < total; i++) {
       const t = i * step;
@@ -191,15 +210,21 @@ export async function extractFromVideo(url, { fps = 10, onProgress, signal, hint
       for (const p of people) {
         while (p.next < p.path.length && p.path[p.next].t <= t + step / 2) {
           const { box } = p.path[p.next];
-          if (p.follower.lost > 2 || gap(p.follower.box, box) > 0.8) p.follower.start(box);
+          const taken = people.some((o) => o !== p && o.sure && !o.follower.lost && gap(o.follower.box, box) < 0.35);
+          if (!taken && (!p.sure || p.follower.lost > 2 || gap(p.follower.box, box) > 0.8)) { p.follower.start(box); p.sure = true; }
           p.next++;
         }
-        p.follower.expect(boxAt(p.path, t));
+        // Entre muestras muy separadas la cámara puede haberse movido: ahí no se supone nada.
+        if (dur / p.path.length < 5) p.follower.expect(boxAt(p.path, t));
         p.seen = false;
       }
       await seek(video, t, signal);
+      const lost = people.some((p) => !p.sure || p.follower.lost > 1);
+      if (people.length < 2) people[0].sure = true;
+      else if (t >= review || (lost && t >= review - 0.6)) check(t);
       for (const p of people) {
-        const others = people.filter((o) => o !== p).map((o) => ({ box: o.follower.box, seen: o.seen }))
+        if (!p.sure) continue; // mejor nada que otra persona
+        const others = people.filter((o) => o !== p && o.sure).map((o) => ({ box: o.follower.box, seen: o.seen }))
           .concat(objects.map((box) => ({ box, seen: true })));
         const pose = p.follower.step(video, others);
         p.seen = !!pose;
