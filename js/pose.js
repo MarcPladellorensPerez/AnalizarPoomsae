@@ -98,13 +98,15 @@ export async function liveTracker() {
 const GW = 160, GH = 90, SAMPLES = 9;
 
 /** Encuentra a cada persona en varios instantes repartidos por el vídeo: { paths: [[{ t, box }]], objects: [box] }. */
-async function locate(video, dur, detectIn, { hint, everyone, signal, onProgress }) {
+async function locate(video, { from, to }, detectIn, { hint, everyone, signal, onProgress }) {
   const W = video.videoWidth, H = video.videoHeight;
   const small = Object.assign(document.createElement('canvas'), { width: GW, height: GH });
   const ctx = small.getContext('2d', { willReadFrequently: true });
+  const dur = to - from;
   const count = everyone ? Math.min(24, Math.max(12, Math.ceil(dur / 4))) : SAMPLES;
-  const times = Array.from({ length: count }, (_, i) => (dur * (i + 0.25)) / count);
-  if (hint) times.push(Math.min(hint.t, dur * 0.999));
+  const times = Array.from({ length: count }, (_, i) => from + (dur * (i + 0.25)) / count);
+  const pointed = hint && Math.min(Math.max(hint.t, from), from + dur * 0.999);
+  if (hint) times.push(pointed);
   times.sort((a, b) => a - b);
   const samples = [];
   for (const [i, t] of times.entries()) {
@@ -124,7 +126,7 @@ async function locate(video, dur, detectIn, { hint, everyone, signal, onProgress
   for (const s of samples) for (const c of s.found) c.motion = motionIn(s.gray, background, GW, GH, c.box, W, H);
   const result = (paths) => ({ paths, objects: stillObjects(samples, paths) });
   if (everyone) return result(choosePaths(samples));
-  const path = choosePath(samples, hint && { t: Math.min(hint.t, dur * 0.999), x: hint.x * W, y: hint.y * H });
+  const path = choosePath(samples, hint && { t: pointed, x: hint.x * W, y: hint.y * H });
   return result(path.length ? [path] : []);
 }
 
@@ -159,7 +161,7 @@ const seek = (video, t, signal) => waitFor(video, 'seeked', signal, () => { vide
  * Con `everyone` sigue a todas las personas. Devuelve { people: [frames], frames (los de la
  * primera), width, height }, con frames = [{ t, raw, lm }].
  */
-export async function extractFromVideo(url, { fps = 10, onProgress, signal, hint = null, everyone = false } = {}) {
+export async function extractFromVideo(url, { fps = 10, onProgress, signal, hint = null, everyone = false, from = 0, to = Infinity } = {}) {
   const lmk = await getLandmarker();
   const video = document.createElement('video');
   video.muted = true;
@@ -169,13 +171,17 @@ export async function extractFromVideo(url, { fps = 10, onProgress, signal, hint
     await waitFor(video, 'loadeddata', signal, () => { video.src = url; video.load(); });
     // Algunos vídeos grabados en el navegador no declaran su duración hasta ir al final.
     if (!Number.isFinite(video.duration)) await seek(video, 1e7, signal);
-    const dur = Number.isFinite(video.duration) ? video.duration : video.currentTime;
-    if (!(dur > 0) || !video.videoWidth) throw new Error('El archivo no contiene vídeo.');
+    const whole = Number.isFinite(video.duration) ? video.duration : video.currentTime;
+    if (!(whole > 0) || !video.videoWidth) throw new Error('El archivo no contiene vídeo.');
+    // Solo se analiza el tramo pedido; los tiempos siguen siendo los del vídeo.
+    from = Math.min(Math.max(0, from), whole);
+    const dur = Math.min(to, whole) - from;
+    if (!(dur > 0)) throw new Error('El tramo elegido está vacío.');
     const step = 1 / fps;
 
     const W = video.videoWidth, H = video.videoHeight;
     const { detectIn, trackWith } = detector(lmk, W, H, step * 1000);
-    const { paths, objects } = await locate(video, dur, detectIn, { hint, everyone, signal, onProgress: (p) => onProgress?.(p * 0.2) });
+    const { paths, objects } = await locate(video, { from, to: from + dur }, detectIn, { hint, everyone, signal, onProgress: (p) => onProgress?.(p * 0.2) });
     if (!paths.length) return { frames: [], people: [], width: W, height: H };
 
     const people = [];
@@ -186,7 +192,7 @@ export async function extractFromVideo(url, { fps = 10, onProgress, signal, hint
     }
     // Con varias personas se repasa a menudo quién es quién: en una retransmisión la cámara
     // se mueve o cambia de plano, y un seguimiento podría acabar sobre el público.
-    let review = 0;
+    let review = from;
     const check = (t) => {
       const visible = findAll(detectIn, video, W, H).filter((c) => !objects.some((o) => gap(o, c.box) < 0.2));
       const result = reassign(people.map((p) => ({ box: p.follower.box, ok: p.sure && !p.follower.lost })), visible);
@@ -205,7 +211,7 @@ export async function extractFromVideo(url, { fps = 10, onProgress, signal, hint
     };
     const total = Math.ceil(dur * fps - 1e-6);
     for (let i = 0; i < total; i++) {
-      const t = i * step;
+      const t = from + i * step;
       // Las muestras ya localizadas corrigen el rumbo si se la ha perdido.
       for (const p of people) {
         while (p.next < p.path.length && p.path[p.next].t <= t + step / 2) {
@@ -234,6 +240,9 @@ export async function extractFromVideo(url, { fps = 10, onProgress, signal, hint
     }
     signal?.throwIfAborted();
     const list = people.filter((p) => p.found.length > 2).map((p) => smooth(p.found, step));
+    // De izquierda a derecha según dónde han estado todo el tiempo, no solo en las muestras.
+    const x = (frames) => frames.reduce((s, f) => s + f.raw[23].x + f.raw[24].x, 0) / frames.length;
+    list.sort((a, b) => x(a) - x(b));
     return { frames: list[0] ?? [], people: list, width: video.videoWidth, height: video.videoHeight };
   } finally {
     video.removeAttribute('src');

@@ -202,6 +202,13 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
             <canvas id="a-canvas"></canvas>
           </div>
           <button id="a-pick" class="link" hidden></button>
+          <div id="a-range" class="row" hidden>
+            <span class="small">Tramo: <b id="a-range-text">Todo el vídeo</b></span>
+            <button id="a-range-from">Empieza aquí</button>
+            <button id="a-range-to">Termina aquí</button>
+            <button id="a-range-reset" class="link" hidden>Quitar tramo</button>
+          </div>
+          <p class="hint">Si el vídeo trae varios poomsae o parejas, para el vídeo donde empieza y acaba cada uno y analízalos por separado.</p>
           <div class="row">
             <label class="small">Poomsae
               <select id="a-poomsae"><option value="">Sin elegir (análisis general)</option></select>
@@ -1335,9 +1342,9 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
   }
   function mismatch(move, hold, kick, sign) {
     const p = { stance: 0, dir: 0, arms: 0, kick: 0 };
-    const range = STANCES[move.stance];
-    if (range) {
-      const d = [Math.abs(outside(hold.w, range.w)) / 0.4, Math.abs(outside(hold.b, range.b)) / 30, Math.abs(outside(hold.s, range.s)) / 30];
+    const range2 = STANCES[move.stance];
+    if (range2) {
+      const d = [Math.abs(outside(hold.w, range2.w)) / 0.4, Math.abs(outside(hold.b, range2.b)) / 30, Math.abs(outside(hold.s, range2.s)) / 30];
       p.stance = d.some(Number.isNaN) ? 0.5 : clamp(d[0] + d[1] + d[2], 0, 1);
     }
     const off = Math.abs(wrap(hold.yaw * sign - move.dir)) - 40 - (SIDEWAYS[move.stance] || 0);
@@ -1450,7 +1457,7 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
       if (best && best.c < 0.12) match[i] = { ...best, linked: true };
     });
     const result = moves.map((move, i) => {
-      if (!match[i]) return { ...move, t: null, score: 0, status: "no", issues: ["No lo he encontrado en el vídeo."] };
+      if (!match[i]) return { ...move, t: null, score: 0, status: "no", issues: ["No lo he encontrado: quizá va muy seguido o no se ve bien. Compruébalo en el vídeo."] };
       const { hold, kick, linked } = match[i];
       const p = mismatch(move, hold, kick, sign);
       const { posture, other } = issues(move, hold, kick, p);
@@ -1780,13 +1787,15 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
   var GW = 160;
   var GH = 90;
   var SAMPLES = 9;
-  async function locate(video, dur, detectIn, { hint, everyone, signal, onProgress }) {
+  async function locate(video, { from, to }, detectIn, { hint, everyone, signal, onProgress }) {
     const W = video.videoWidth, H = video.videoHeight;
     const small = Object.assign(document.createElement("canvas"), { width: GW, height: GH });
     const ctx = small.getContext("2d", { willReadFrequently: true });
+    const dur = to - from;
     const count = everyone ? Math.min(24, Math.max(12, Math.ceil(dur / 4))) : SAMPLES;
-    const times = Array.from({ length: count }, (_, i) => dur * (i + 0.25) / count);
-    if (hint) times.push(Math.min(hint.t, dur * 0.999));
+    const times = Array.from({ length: count }, (_, i) => from + dur * (i + 0.25) / count);
+    const pointed = hint && Math.min(Math.max(hint.t, from), from + dur * 0.999);
+    if (hint) times.push(pointed);
     times.sort((a, b) => a - b);
     const samples = [];
     for (const [i, t] of times.entries()) {
@@ -1805,7 +1814,7 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
     for (const s of samples) for (const c of s.found) c.motion = motionIn(s.gray, background, GW, GH, c.box, W, H);
     const result = (paths) => ({ paths, objects: stillObjects(samples, paths) });
     if (everyone) return result(choosePaths(samples));
-    const path = choosePath(samples, hint && { t: Math.min(hint.t, dur * 0.999), x: hint.x * W, y: hint.y * H });
+    const path = choosePath(samples, hint && { t: pointed, x: hint.x * W, y: hint.y * H });
     return result(path.length ? [path] : []);
   }
   function waitFor(video, event, signal, action) {
@@ -1831,7 +1840,7 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
   var seek = (video, t, signal) => waitFor(video, "seeked", signal, () => {
     video.currentTime = t;
   });
-  async function extractFromVideo(url, { fps = 10, onProgress, signal, hint = null, everyone = false } = {}) {
+  async function extractFromVideo(url, { fps = 10, onProgress, signal, hint = null, everyone = false, from = 0, to = Infinity } = {}) {
     const lmk = await getLandmarker();
     const video = document.createElement("video");
     video.muted = true;
@@ -1843,12 +1852,15 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
         video.load();
       });
       if (!Number.isFinite(video.duration)) await seek(video, 1e7, signal);
-      const dur = Number.isFinite(video.duration) ? video.duration : video.currentTime;
-      if (!(dur > 0) || !video.videoWidth) throw new Error("El archivo no contiene vídeo.");
+      const whole = Number.isFinite(video.duration) ? video.duration : video.currentTime;
+      if (!(whole > 0) || !video.videoWidth) throw new Error("El archivo no contiene vídeo.");
+      from = Math.min(Math.max(0, from), whole);
+      const dur = Math.min(to, whole) - from;
+      if (!(dur > 0)) throw new Error("El tramo elegido está vacío.");
       const step = 1 / fps;
       const W = video.videoWidth, H = video.videoHeight;
       const { detectIn, trackWith } = detector(lmk, W, H, step * 1e3);
-      const { paths, objects } = await locate(video, dur, detectIn, { hint, everyone, signal, onProgress: (p) => onProgress?.(p * 0.2) });
+      const { paths, objects } = await locate(video, { from, to: from + dur }, detectIn, { hint, everyone, signal, onProgress: (p) => onProgress?.(p * 0.2) });
       if (!paths.length) return { frames: [], people: [], width: W, height: H };
       const people = [];
       for (const [k, path] of paths.entries()) {
@@ -1856,7 +1868,7 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
         follower.start(path[0].box);
         people.push({ path, follower, found: [], next: 0, sure: false, checked: -1, size: 0, small: 0 });
       }
-      let review = 0;
+      let review = from;
       const check = (t) => {
         const visible2 = findAll(detectIn, video, W, H).filter((c) => !objects.some((o) => gap(o, c.box) < 0.2));
         const result = reassign(people.map((p) => ({ box: p.follower.box, ok: p.sure && !p.follower.lost })), visible2);
@@ -1879,7 +1891,7 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
       };
       const total = Math.ceil(dur * fps - 1e-6);
       for (let i = 0; i < total; i++) {
-        const t = i * step;
+        const t = from + i * step;
         for (const p of people) {
           while (p.next < p.path.length && p.path[p.next].t <= t + step / 2) {
             const { box } = p.path[p.next];
@@ -1908,6 +1920,8 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
       }
       signal?.throwIfAborted();
       const list = people.filter((p) => p.found.length > 2).map((p) => smooth(p.found, step));
+      const x = (frames) => frames.reduce((s, f) => s + f.raw[23].x + f.raw[24].x, 0) / frames.length;
+      list.sort((a, b) => x(a) - x(b));
       return { frames: list[0] ?? [], people: list, width: video.videoWidth, height: video.videoHeight };
     } finally {
       video.removeAttribute("src");
@@ -2406,7 +2420,8 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
     setPlayer(aVideo, $("a-player"), state.analyze.url);
     $("a-results").hidden = $("a-moves").hidden = $("a-people").hidden = true;
     setPicking(false);
-    $("a-pick").hidden = false;
+    resetRange();
+    $("a-range").hidden = $("a-pick").hidden = false;
     status("");
     updateButtons();
   });
@@ -2463,7 +2478,7 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
     return runJob("a", async (signal, onProgress) => {
       const everyone = $("a-who").value === "todas";
       status(everyone ? "Buscando a las personas y analizando el vídeo…" : "Buscando a la persona y analizando el vídeo…");
-      const { people, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal, hint: src.hint, everyone });
+      const { people, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal, hint: src.hint, everyone, from: range.from, to: range.to ?? Infinity });
       const list = people.map((frames, k) => ({ frames, n: k + 1 }));
       if (!list.length) throw new Error("No se ha detectado a ninguna persona. Prueba con un vídeo donde se vea todo el cuerpo.");
       state.analyze = { ...src, people: list, width, height };
@@ -2512,6 +2527,29 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
     state.analyze = { ...state.analyze, people: people.filter((_, k) => k !== person) };
     showPerson(Math.min(person, people.length - 2));
   });
+  var range = { from: 0, to: null };
+  function renderRange() {
+    const whole = !range.from && range.to === null;
+    $("a-range-text").textContent = whole ? "Todo el vídeo" : `De ${formatTime(range.from)} a ${range.to === null ? "el final" : formatTime(range.to)}`;
+    $("a-range-reset").hidden = whole;
+  }
+  $("a-range-from").addEventListener("click", () => {
+    range.from = aVideo.currentTime;
+    if (range.to !== null && range.to <= range.from + 1) range.to = null;
+    renderRange();
+  });
+  $("a-range-to").addEventListener("click", () => {
+    range.to = aVideo.currentTime;
+    if (range.to <= range.from + 1) range.from = 0;
+    if (range.to <= 1) range.to = null;
+    renderRange();
+  });
+  var resetRange = () => {
+    range.from = 0;
+    range.to = null;
+    renderRange();
+  };
+  $("a-range-reset").addEventListener("click", resetRange);
   var picking = false;
   function setPicking(on) {
     picking = on;

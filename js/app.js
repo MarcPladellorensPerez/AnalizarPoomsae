@@ -158,7 +158,8 @@ $('a-file').addEventListener('change', (e) => {
   setPlayer(aVideo, $('a-player'), state.analyze.url);
   $('a-results').hidden = $('a-moves').hidden = $('a-people').hidden = true;
   setPicking(false);
-  $('a-pick').hidden = false;
+  resetRange();
+  $('a-range').hidden = $('a-pick').hidden = false;
   status('');
   updateButtons();
 });
@@ -223,7 +224,7 @@ function analyze() {
   return runJob('a', async (signal, onProgress) => {
     const everyone = $('a-who').value === 'todas';
     status(everyone ? 'Buscando a las personas y analizando el vídeo…' : 'Buscando a la persona y analizando el vídeo…');
-    const { people, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal, hint: src.hint, everyone });
+    const { people, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal, hint: src.hint, everyone, from: range.from, to: range.to ?? Infinity });
     const list = people.map((frames, k) => ({ frames, n: k + 1 }));
     if (!list.length) throw new Error('No se ha detectado a ninguna persona. Prueba con un vídeo donde se vea todo el cuerpo.');
     // Objeto nuevo: si «Comparar» usa el análisis anterior, no se modifica.
@@ -277,6 +278,27 @@ $('a-people-remove').addEventListener('click', () => {
   state.analyze = { ...state.analyze, people: people.filter((_, k) => k !== person) };
   showPerson(Math.min(person, people.length - 2));
 });
+
+// Tramo del vídeo que se analiza: un vídeo puede traer varias actuaciones.
+const range = { from: 0, to: null };
+function renderRange() {
+  const whole = !range.from && range.to === null;
+  $('a-range-text').textContent = whole ? 'Todo el vídeo' : `De ${formatTime(range.from)} a ${range.to === null ? 'el final' : formatTime(range.to)}`;
+  $('a-range-reset').hidden = whole;
+}
+$('a-range-from').addEventListener('click', () => {
+  range.from = aVideo.currentTime;
+  if (range.to !== null && range.to <= range.from + 1) range.to = null;
+  renderRange();
+});
+$('a-range-to').addEventListener('click', () => {
+  range.to = aVideo.currentTime;
+  if (range.to <= range.from + 1) range.from = 0;
+  if (range.to <= 1) range.to = null;
+  renderRange();
+});
+const resetRange = () => { range.from = 0; range.to = null; renderRange(); };
+$('a-range-reset').addEventListener('click', resetRange);
 
 // Si se ha seguido a quien no era, se puede señalar a la persona sobre el vídeo.
 let picking = false;

@@ -268,7 +268,7 @@ export function evaluatePoomsae(frames, moves) {
   });
 
   const result = moves.map((move, i) => {
-    if (!match[i]) return { ...move, t: null, score: 0, status: 'no', issues: ['No lo he encontrado en el vídeo.'] };
+    if (!match[i]) return { ...move, t: null, score: 0, status: 'no', issues: ['No lo he encontrado: quizá va muy seguido o no se ve bien. Compruébalo en el vídeo.'] };
     const { hold, kick, linked } = match[i];
     const p = mismatch(move, hold, kick, sign);
     const { posture, other } = issues(move, hold, kick, p);
