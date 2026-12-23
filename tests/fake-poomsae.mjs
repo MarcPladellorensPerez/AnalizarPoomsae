@@ -17,6 +17,7 @@ const FEET = {
   beom: [[0.05, 0.72, -0.18], [-0.05, 0.7, 0.05]],
   juchum: [[0.36, 0.68, 0], [-0.36, 0.68, 0]],
   junto: [[0.07, 0.83, 0], [-0.07, 0.83, 0]],
+  hak: [[0.1, 0.4, -0.12], [-0.1, 0.83, 0]],
   kkoa: [[0.05, 0.7, -0.05], [-0.05, 0.7, 0.08]],
 };
 const HAND = { B: 0.05, M: -0.4, A: -0.7, '-': -0.45 };
@@ -33,7 +34,7 @@ export function buildPose({ stance = 'junto', arms = 'B', dir = 0, kick = false,
   const front = L(0.05 * side, HAND[arms], -0.4), back = L(-0.2 * side, 0, 0.02);
   [lm[15], lm[16]] = side > 0 ? [front, back] : [back, front];
   for (const [s, e, w] of [[11, 13, 15], [12, 14, 16]]) lm[e] = L((lm[s].x + lm[w].x) / 2, (lm[s].y + lm[w].y) / 2 + 0.05, (lm[s].z + lm[w].z) / 2);
-  const r = (dir * Math.PI) / 180;
+  const r = ((dir ?? 0) * Math.PI) / 180;
   return lm.map((p) => ({ x: p.x * Math.cos(r) - p.z * Math.sin(r), y: p.y, z: p.x * Math.sin(r) + p.z * Math.cos(r), v: 1 }));
 }
 

@@ -25,7 +25,7 @@ const STANCES = {
 // Altura de la muñeca más alta sobre la cadera, en troncos (1 = hombros).
 const ARMS = { B: [-9, 0.45], M: [0.45, 1.15], A: [1.0, 9] };
 // En estas posiciones el cuerpo va perfilado: se tolera más diferencia de orientación.
-const SIDEWAYS = { dwit: 45, beom: 20, juchum: 60, junto: 60, kkoa: 20, '-': 60 };
+const SIDEWAYS = { dwit: 45, beom: 20, juchum: 60, junto: 60, kkoa: 20, hak: 60, '-': 60 };
 
 const outside = (v, [lo, hi]) => (v < lo ? v - lo : v > hi ? v - hi : 0);
 
@@ -100,14 +100,20 @@ export function findEvents(frames) {
   });
   // Antes de empezar hay saludo y junbi seogi: paradas de pie y de frente que no son
   // movimientos. La última marca hacia dónde mira la persona al empezar.
-  let ready = 0;
+  let ready = 0, lead = [];
   while (ready < holds.length - 1 && holds[ready].w < 0.75 && !(holds[ready].b < 140) && Math.abs(holds[ready].yaw) < 35 && !(holds[ready].arm > 0.75)) ready++;
   if (ready) {
     const front = holds[ready - 1].yaw;
-    holds.splice(0, ready);
-    for (const h of holds) h.yaw = wrap(h.yaw - front);
+    lead = holds.splice(0, ready);
+    for (const h of [...lead, ...holds]) h.yaw = wrap(h.yaw - front);
   }
-  return { holds, kicks };
+  return { holds, kicks, lead };
+}
+
+/** Algunos poomsae empiezan de pie y de frente: en ellos esas paradas sí son movimientos. */
+function withLead(events, moves) {
+  const n = moves.findIndex((m) => !(m.stance === 'junto' && m.dir === 0));
+  return n > 0 && events.lead ? { ...events, holds: [...events.lead.slice(-n - 1), ...events.holds] } : events;
 }
 
 /** Penalizaciones (0 = bien, 1 = mal) de una parada para un movimiento esperado. */
@@ -119,7 +125,7 @@ function mismatch(move, hold, kick, sign) {
     p.stance = d.some(Number.isNaN) ? 0.5 : clamp(d[0] + d[1] + d[2], 0, 1);
   }
   const off = Math.abs(wrap(hold.yaw * sign - move.dir)) - 40 - (SIDEWAYS[move.stance] || 0);
-  p.dir = clamp(off / 60, 0, 1);
+  p.dir = move.dir === null ? 0 : clamp(off / 60, 0, 1);
   if (ARMS[move.arms] && Number.isFinite(hold.arm)) p.arms = clamp(Math.abs(outside(hold.arm, ARMS[move.arms])) / 0.4, 0, 1);
   if (move.kick !== !!kick) p.kick = 1;
   return p;
@@ -173,7 +179,7 @@ const deg = (v) => `${Math.round(v)}°`;
 
 // Mirando a la cámara o de espaldas, la zancada va en profundidad, que es lo que peor
 // se estima con una sola cámara: lo que se mida de piernas y tronco no es seguro.
-const inDepth = (move) => (move.dir === 0 || move.dir === 180) && move.stance !== 'juchum' && move.stance !== 'junto';
+const inDepth = (move) => (move.dir === null || Math.abs(Math.cos((move.dir * Math.PI) / 180)) > 0.5) && move.stance !== 'juchum' && move.stance !== 'junto';
 
 /** Devuelve { posture: fallos de piernas y tronco, other: el resto }. */
 function issues(move, hold, kick, p) {
@@ -196,7 +202,7 @@ function issues(move, hold, kick, p) {
   if (p.arms > 0.35) out.push(outside(hold.arm, ARMS[move.arms]) > 0 ? 'Los brazos terminan demasiado altos.' : 'Los brazos terminan demasiado bajos.');
   if (move.kick && !kick) out.push('No se ve la patada.');
   if (!move.kick && kick) out.push('Aparece una patada que no toca aquí.');
-  if (move.kick && kick && kick.h < 0.2 && !/Mureup/.test(move.tech)) out.push('Patada baja: súbela al menos por encima de la cintura.');
+  if (move.kick && kick && kick.h < 0.2 && !/Mureup chigi/.test(move.tech)) out.push('Patada baja: súbela al menos por encima de la cintura.');
   return { posture, other };
 }
 
@@ -208,7 +214,7 @@ function issues(move, hold, kick, p) {
  *   reliable (false si se reconocen muy pocos movimientos).
  */
 export function evaluatePoomsae(frames, moves) {
-  const events = findEvents(frames);
+  const events = withLead(findEvents(frames), moves);
   const normal = align(moves, events, 1), flipped = align(moves, events, -1);
   const mirrored = flipped.total < normal.total * 0.75;
   const { match, total } = mirrored ? flipped : normal;
@@ -222,7 +228,7 @@ export function evaluatePoomsae(frames, moves) {
     const doubtful = inDepth(move) && posture.length > 0;
     const trust = doubtful ? 0.5 : 1;
     const list = [...other, ...posture];
-    const lowKick = move.kick && kick && kick.h < 0.2 && !/Mureup/.test(move.tech) ? 0.15 : 0;
+    const lowKick = move.kick && kick && kick.h < 0.2 && !/Mureup chigi/.test(move.tech) ? 0.15 : 0;
     const lean = clamp((hold.lean - 18) / 60, 0, 0.2) || 0;
     const score = Math.round(100 * clamp(1 - (0.45 * p.stance * trust + 0.25 * p.dir + 0.25 * p.arms + 0.35 * p.kick + lowKick + lean * trust), 0, 1));
     return { ...move, t: hold.t, score, issues: list, doubtful, status: !list.length ? 'bien' : doubtful && !other.length ? 'revisar' : 'mejorable' };
@@ -242,6 +248,9 @@ export function evaluatePoomsae(frames, moves) {
 export function guessPoomsae(frames) {
   const events = findEvents(frames);
   return Object.entries(POOMSAE)
-    .map(([name, moves]) => ({ name, fit: Math.min(align(moves, events, 1).total, align(moves, events, -1).total) }))
+    .map(([name, moves]) => {
+      const own = withLead(events, moves);
+      return { name, fit: Math.min(align(moves, own, 1).total, align(moves, own, -1).total) };
+    })
     .sort((a, b) => a.fit - b.fit)[0];
 }

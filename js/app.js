@@ -1,5 +1,5 @@
 import { summarize, compare, frameFeatures, classifyStance, formatTime, kickLevel, JOINTS } from './analysis.js';
-import { POOMSAE, STANCE_NAMES, DIRECTION_NAMES } from './poomsae.js';
+import { POOMSAE, STANCE_NAMES, DIRECTION_NAMES, isBlackBelt } from './poomsae.js';
 import { evaluatePoomsae, guessPoomsae } from './movements.js';
 import { getLandmarker, liveTracker, extractFromVideo, serializeFrames, deserializeFrames } from './pose.js';
 import { SyncPlayer } from './sync.js';
@@ -160,7 +160,11 @@ $('a-file').addEventListener('change', (e) => {
 });
 
 // Evaluación por movimientos: al cambiar de poomsae no hace falta volver a analizar el vídeo.
-$('a-poomsae').append(...Object.keys(POOMSAE).map((name) => new Option(name)));
+for (const [label, black] of [['Taegeuk', false], ['Cinturón negro', true]]) {
+  const group = Object.assign(document.createElement('optgroup'), { label });
+  group.append(...Object.keys(POOMSAE).filter((name) => isBlackBelt(name) === black).map((name) => new Option(name)));
+  $('a-poomsae').append(group);
+}
 $('a-poomsae').addEventListener('change', () => {
   const moves = POOMSAE[$('a-poomsae').value];
   $('a-sequence').hidden = !moves;
@@ -181,6 +185,7 @@ function renderMoves() {
   const warnings = [];
   if (guess.name !== name && guess.fit < 0.3 && guess.fit < r.fit * 0.7) warnings.push(`Este vídeo se parece más a ${guess.name}. ¿Has elegido el poomsae correcto?`);
   else if (!r.reliable) warnings.push('Reconozco muy pocos movimientos, así que no doy nota. Comprueba que has elegido el poomsae correcto, que empiezas mirando a la cámara y que se te ve entero.');
+  if (isBlackBelt(name)) warnings.push('Secuencia de cinturón negro sin contrastar con el manual del Kukkiwon: si algo no coincide con lo que te enseñan, fíate de tu maestro.');
   if (r.mirrored) warnings.push('Los giros van hacia el lado contrario: el vídeo está en espejo o has empezado por el otro lado. Lo he tenido en cuenta al evaluar.');
   $('m-warning').hidden = !warnings.length;
   $('m-warning').textContent = warnings.join(' ');

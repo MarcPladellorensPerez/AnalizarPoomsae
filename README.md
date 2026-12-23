@@ -10,7 +10,7 @@ Web app para analizar poomsae de taekwondo con detección de postura. Funciona e
   - inclinación y estabilidad del tronco,
   - consejos concretos ("en ap kubi la rodilla delantera está poco flexionada…").
 - **Localizar a la persona**: busca cuerpos por zonas en varios momentos del vídeo, descarta los objetos que no se mueven y sigue a la persona aunque se la vea pequeña. Si se equivoca, se puede señalar a mano sobre el vídeo.
-- **Evaluar por movimientos**: si eliges tu poomsae (Taegeuk 1-8), la app busca cada movimiento en el vídeo y revisa la posición, la dirección, la altura de los brazos y las patadas. Marca los que están bien, los que conviene revisar (medida poco precisa), los que hay que mejorar (y por qué) y los que no encuentra. Pulsa uno para verlo en el vídeo.
+- **Evaluar por movimientos**: si eliges tu poomsae (Taegeuk 1-8 o los nueve de cinturón negro, de Koryo a Ilyeo), la app busca cada movimiento en el vídeo y revisa la posición, la dirección, la altura de los brazos y las patadas. Marca los que están bien, los que conviene revisar (medida poco precisa), los que hay que mejorar (y por qué) y los que no encuentra. Pulsa uno para verlo en el vídeo.
 - **Comparar**: compara la ejecución de un alumno con una referencia (el maestro). Alinea los dos vídeos aunque vayan a distinto ritmo (*Dynamic Time Warping*) y da:
   - una puntuación de precisión de 0 a 100, donde 0 equivale a quedarse quieto,
   - una gráfica de similitud a lo largo del poomsae (clic para saltar a ese momento),
@@ -45,6 +45,8 @@ El análisis usa la postura 3D que MediaPipe estima con una sola cámara: la pro
 
 En la evaluación por movimientos hay que empezar mirando a la cámara y marcar una breve pausa al final de cada técnica. De los brazos solo se revisa la altura final, no qué técnica es ni con qué mano. No se comprueba qué pie va delante. La numeración de los movimientos puede variar entre escuelas; se cambia en `js/poomsae.js`.
 
+Las secuencias de cinturón negro salen de [taekwondo.fandom.com](https://taekwondo.fandom.com/wiki/Koryo) y no están contrastadas con el manual del Kukkiwon. Al final de Cheonkwon y de Ilyeo no se evalúa la dirección, porque no se ha podido confirmar.
+
 Las referencias `.json` guardadas con la primera versión no sirven: vuelve a analizar el vídeo y guárdalas de nuevo.
 
 ## Desarrollo
@@ -53,7 +55,7 @@ Las referencias `.json` guardadas con la primera versión no sirven: vuelve a an
 index.html        interfaz (pestañas Analizar / Comparar / Cámara)
 css/styles.css
 js/analysis.js    lógica pura: ángulos, posiciones, patadas, DTW, puntuación y consejos
-js/poomsae.js     secuencias de los Taegeuk 1-8 (editables)
+js/poomsae.js     secuencias de los 17 poomsae (editables)
 js/movements.js   búsqueda y evaluación de cada movimiento
 js/pose.js        MediaPipe Pose Landmarker (cargado desde CDN) y extracción por fotogramas
 js/sync.js        reproducción sincronizada y esqueletos superpuestos

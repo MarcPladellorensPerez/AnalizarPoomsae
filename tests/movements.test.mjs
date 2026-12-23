@@ -9,12 +9,12 @@ const T1 = forms[0][1];
 const at = (i, change) => ({ edit: (m, k) => (k === i ? change && { ...m, ...change } : m) });
 
 test('las secuencias tienen el número de movimientos esperado y datos válidos', () => {
-  assert.deepEqual(forms.map(([, m]) => m.length), [18, 18, 20, 20, 20, 19, 25, 27]);
+  assert.deepEqual(forms.map(([, m]) => m.length), [18, 18, 20, 20, 20, 19, 25, 27, 30, 27, 26, 21, 28, 26, 26, 27, 21]);
   for (const [name, moves] of forms) for (const m of moves) {
-    assert.ok([0, 90, -90, 180].includes(m.dir), `${name} ${m.n}`);
-    assert.ok(['ap', 'kubi', 'dwit', 'beom', 'juchum', 'junto', 'kkoa', '-'].includes(m.stance), `${name} ${m.n}`);
+    assert.ok([null, 0, 45, -45, 90, -90, 135, -135, 180].includes(m.dir), `${name} ${m.n}`);
+    assert.ok(['ap', 'kubi', 'dwit', 'beom', 'juchum', 'junto', 'kkoa', 'hak', '-'].includes(m.stance), `${name} ${m.n}`);
     assert.ok(['B', 'M', 'A', '-'].includes(m.arms) && m.tech, `${name} ${m.n}`);
-    assert.equal(m.kick, /chagi|Mureup/.test(m.tech), `${name} ${m.n}`);
+    assert.equal(m.kick, /chagi|Mureup chigi/.test(m.tech), `${name} ${m.n}`);
   }
 });
 
