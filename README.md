@@ -10,6 +10,7 @@ Web app para analizar poomsae de taekwondo con detección de postura. Funciona e
   - inclinación y estabilidad del tronco,
   - consejos concretos ("en ap kubi la rodilla delantera está poco flexionada…").
 - **Localizar a la persona**: busca cuerpos por zonas en varios momentos del vídeo, descarta los objetos que no se mueven y sigue a la persona aunque se la vea pequeña. Si se equivoca, se puede señalar a mano sobre el vídeo.
+- **Varias personas a la vez**: con «Analizar a: Todas» sigue a cada persona por separado (hasta 6) y da a cada una su nota, sus movimientos y sus consejos.
 - **Evaluar por movimientos**: si eliges tu poomsae (Taegeuk 1-8 o los nueve de cinturón negro, de Koryo a Ilyeo), la app busca cada movimiento en el vídeo y revisa la posición, la dirección, la altura de los brazos y las patadas. Marca los que están bien, los que conviene revisar (medida poco precisa), los que hay que mejorar (y por qué) y los que no encuentra. Pulsa uno para verlo en el vídeo.
 - **Comparar**: compara la ejecución de un alumno con una referencia (el maestro). Alinea los dos vídeos aunque vayan a distinto ritmo (*Dynamic Time Warping*) y da:
   - una puntuación de precisión de 0 a 100, donde 0 equivale a quedarse quieto,

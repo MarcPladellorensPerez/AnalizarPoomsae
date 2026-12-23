@@ -142,7 +142,11 @@ function renderSummary(sum, prefix) {
 
 // ---------- ANALIZAR ----------
 const aVideo = $('a-video');
-const renderA = attachOverlay(aVideo, $('a-canvas'), () => state.analyze?.frames);
+const renderA = attachOverlay(aVideo, $('a-canvas'), () => state.analyze?.frames, undefined, () => {
+  const { people = [], person } = state.analyze ?? {};
+  if (people.length < 2) return null;
+  return { label: String(people[person].n), list: people.filter((_, k) => k !== person).map((p) => ({ frames: p.frames, label: String(p.n) })) };
+});
 
 $('a-file').addEventListener('change', (e) => {
   const file = takeFile(e.target);
@@ -152,7 +156,7 @@ $('a-file').addEventListener('change', (e) => {
   if (state.analyze && state.analyze.url !== state.ref?.url) URL.revokeObjectURL(state.analyze.url);
   state.analyze = { name: file.name, url: URL.createObjectURL(file) };
   setPlayer(aVideo, $('a-player'), state.analyze.url);
-  $('a-results').hidden = $('a-moves').hidden = true;
+  $('a-results').hidden = $('a-moves').hidden = $('a-people').hidden = true;
   setPicking(false);
   $('a-pick').hidden = false;
   status('');
@@ -178,6 +182,7 @@ const moveDetail = (m) => [STANCE_NAMES[m.stance], DIRECTION_NAMES[m.dir]].filte
 
 function renderMoves() {
   const name = $('a-poomsae').value, frames = state.analyze?.frames;
+  renderPeople();
   $('a-moves').hidden = !(name && frames);
   if (!name || !frames) return;
   const r = evaluatePoomsae(frames, POOMSAE[name]);
@@ -189,7 +194,8 @@ function renderMoves() {
   if (r.mirrored) warnings.push('Los giros van hacia el lado contrario: el vídeo está en espejo o has empezado por el otro lado. Lo he tenido en cuenta al evaluar.');
   $('m-warning').hidden = !warnings.length;
   $('m-warning').textContent = warnings.join(' ');
-  $('m-title').textContent = name;
+  const who = state.analyze.people?.length > 1 ? `Persona ${state.analyze.people[state.analyze.person].n} · ` : '';
+  $('m-title').textContent = who + name;
   setScore($('m-score'), r.reliable ? r.score : NaN);
   const count = (s) => r.moves.filter((m) => m.status === s).length;
   $('m-summary').textContent = `${count('bien')} bien · ${count('mejorable')} por mejorar · ${count('revisar')} por revisar · ${count('no')} sin encontrar. Se revisan la posición, la dirección, la altura de los brazos y las patadas.`;
@@ -215,30 +221,62 @@ function analyze() {
   // Las paradas entre técnicas son breves: por debajo de 10 fotogramas/s se pierden.
   const fps = Math.max(Number($('a-fps').value), $('a-poomsae').value ? 10 : 0);
   return runJob('a', async (signal, onProgress) => {
-    status('Buscando a la persona y analizando el vídeo…');
-    const { frames, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal, hint: src.hint });
-    if (frames.length < 3) throw new Error('No se ha detectado a ninguna persona. Prueba con un vídeo donde se vea todo el cuerpo.');
+    const everyone = $('a-who').value === 'todas';
+    status(everyone ? 'Buscando a las personas y analizando el vídeo…' : 'Buscando a la persona y analizando el vídeo…');
+    const { people, width, height } = await extractFromVideo(src.url, { fps, onProgress, signal, hint: src.hint, everyone });
+    const list = people.map((frames, k) => ({ frames, n: k + 1 }));
+    if (!list.length) throw new Error('No se ha detectado a ninguna persona. Prueba con un vídeo donde se vea todo el cuerpo.');
     // Objeto nuevo: si «Comparar» usa el análisis anterior, no se modifica.
-    state.analyze = { ...src, frames, width, height };
-    const sum = summarize(frames);
-    renderSummary(sum, 'a');
-    $('a-stances').innerHTML = Object.entries(sum.stancePct).map(([k, v]) => bar(k, v)).join('');
-    const total = sum.stats.duracion || 1;
-    $('a-timeline').innerHTML = sum.timeline.map((seg) => {
-      const w = Math.max(0.3, ((seg.end - seg.start + 0.1) / total) * 100);
-      return `<div style="flex:${w};background:${STANCE_COLORS[seg.stance]}" title="${formatTime(seg.start)} · ${seg.stance}" data-t="${seg.start}"></div>`;
-    }).join('');
-    const used = [...new Set(sum.timeline.map((s) => s.stance))];
-    const legend = document.querySelector('#a-results .legend') || Object.assign(document.createElement('div'), { className: 'legend' });
-    legend.innerHTML = used.map((s) => `<span><i style="background:${STANCE_COLORS[s]}"></i>${s}</span>`).join('');
-    $('a-timeline').after(legend);
-    $('a-results').hidden = false;
-    renderMoves();
-    renderA();
-    $('a-pick').hidden = false;
-    status(`Listo: ${frames.length} fotogramas con postura detectada.`);
+    state.analyze = { ...src, people: list, width, height };
+    showPerson(0);
+    $('a-pick').hidden = everyone;
+    status(list.length > 1 ? `Listo: ${list.length} personas. Elige una para ver su evaluación.`
+      : `Listo: ${list[0].frames.length} fotogramas con postura detectada.${everyone ? ' Solo he encontrado a una persona.' : ''}`);
   });
 }
+
+/** Muestra los resultados de una de las personas analizadas. */
+function showPerson(k) {
+  const { people } = state.analyze;
+  const { frames } = people[k];
+  state.analyze = { ...state.analyze, frames, person: k };
+  const sum = summarize(frames);
+  renderSummary(sum, 'a');
+  $('a-stances').innerHTML = Object.entries(sum.stancePct).map(([k, v]) => bar(k, v)).join('');
+  const total = sum.stats.duracion || 1;
+  $('a-timeline').innerHTML = sum.timeline.map((seg) => {
+    const w = Math.max(0.3, ((seg.end - seg.start + 0.1) / total) * 100);
+    return `<div style="flex:${w};background:${STANCE_COLORS[seg.stance]}" title="${formatTime(seg.start)} · ${seg.stance}" data-t="${seg.start}"></div>`;
+  }).join('');
+  const used = [...new Set(sum.timeline.map((s) => s.stance))];
+  const legend = document.querySelector('#a-results .legend') || Object.assign(document.createElement('div'), { className: 'legend' });
+  legend.innerHTML = used.map((s) => `<span><i style="background:${STANCE_COLORS[s]}"></i>${s}</span>`).join('');
+  $('a-timeline').after(legend);
+  $('a-results').hidden = false;
+  renderMoves();
+  renderA();
+}
+
+function renderPeople() {
+  const { people = [], person } = state.analyze ?? {};
+  const box = $('a-people'), moves = POOMSAE[$('a-poomsae').value];
+  box.hidden = people.length < 2;
+  if (box.hidden) return;
+  $('a-people-list').innerHTML = people.map((p, k) => {
+    const r = moves && evaluatePoomsae(p.frames, moves);
+    return `<button data-k="${k}" aria-pressed="${k === person}">Persona ${p.n}${r ? ` · <b>${r.reliable ? r.score : '–'}</b>` : ''}</button>`;
+  }).join('');
+}
+$('a-people-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-k]');
+  if (b && !job) showPerson(Number(b.dataset.k));
+});
+$('a-people-remove').addEventListener('click', () => {
+  if (job) return;
+  const { people, person } = state.analyze;
+  state.analyze = { ...state.analyze, people: people.filter((_, k) => k !== person) };
+  showPerson(Math.min(person, people.length - 2));
+});
 
 // Si se ha seguido a quien no era, se puede señalar a la persona sobre el vídeo.
 let picking = false;
@@ -263,7 +301,7 @@ $('a-player').addEventListener('click', (e) => {
   const y = (e.clientY - r.top - r.height / 2) / (aVideo.videoHeight * k) + 0.5;
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
   setPicking(false);
-  state.analyze = { ...state.analyze, frames: null, hint: { t: aVideo.currentTime, x, y } };
+  state.analyze = { ...state.analyze, frames: null, people: null, hint: { t: aVideo.currentTime, x, y } };
   analyze();
 });
 
@@ -275,7 +313,7 @@ $('a-timeline').addEventListener('click', (e) => {
 $('a-save-ref').addEventListener('click', () => {
   const a = state.analyze;
   if (!a?.frames) return;
-  download(`${a.name.replace(/\.[^.]+$/, '')}.referencia.json`, serializeFrames(a.frames, { nombre: a.name }));
+  download(`${a.name.replace(/\.[^.]+$/, '')}${a.people?.length > 1 ? `.persona${a.people[a.person].n}` : ''}.referencia.json`, serializeFrames(a.frames, { nombre: a.name }));
 });
 
 $('a-use-ref').addEventListener('click', () => {

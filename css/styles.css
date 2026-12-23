@@ -155,3 +155,5 @@ output { font-variant-numeric: tabular-nums; color: var(--yellow); }
 button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; text-decoration: underline; font-size: .85rem; }
 .picking { cursor: crosshair; outline: 3px solid var(--yellow); }
 .picking video { pointer-events: none; }
+.people { display: flex; flex-wrap: wrap; gap: 8px; }
+.people button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

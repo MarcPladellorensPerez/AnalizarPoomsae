@@ -74,7 +74,7 @@ export function findEvents(frames) {
 
   const start = fr.filter((f) => f.t - fr[0].t <= 0.5).map((f) => facing(f.lm));
   const yaw0 = circularMean(start);
-  const holds = minima.filter((i) => !kicking[i] && speed[i] < fast * 0.6).map((i) => {
+  const measure = (i) => {
     // La postura se mide en toda la parada, no en un solo fotograma: menos ruido.
     let a = i, b = i;
     const still = speed[i] + rise / 2;
@@ -97,7 +97,17 @@ export function findEvents(frames) {
       arm: arm.length ? mean(arm) : NaN,
       yaw: wrap(circularMean(fr.slice(a, b + 1).map((f) => facing(f.lm))) - yaw0),
     };
-  });
+  };
+  const holds = minima.filter((i) => !kicking[i] && speed[i] < fast * 0.6).map(measure);
+  // Frenazos leves: técnicas encadenadas sin llegar a parar. Solo se usan para los
+  // movimientos que falten entre dos ya reconocidos.
+  const weak = [];
+  for (let i = 2; i < speed.length - 2; i++) {
+    const dip = speed[i] <= speed[i - 1] && speed[i] <= speed[i + 1] && speed[i] < fast * 0.85;
+    const around = (from, to) => Math.max(...speed.slice(Math.max(0, from), to));
+    if (!dip || around(i - 6, i) - speed[i] < 0.15 || around(i + 1, i + 7) - speed[i] < 0.15) continue;
+    for (let j = Math.max(0, i - 4); j <= Math.min(fr.length - 1, i + 6); j++) if (!kicking[j]) weak.push(measure(j));
+  }
   // Antes de empezar hay saludo y junbi seogi: paradas de pie y de frente que no son
   // movimientos. La última marca hacia dónde mira la persona al empezar.
   let ready = 0, lead = [];
@@ -105,9 +115,9 @@ export function findEvents(frames) {
   if (ready) {
     const front = holds[ready - 1].yaw;
     lead = holds.splice(0, ready);
-    for (const h of [...lead, ...holds]) h.yaw = wrap(h.yaw - front);
+    for (const h of [...lead, ...holds, ...weak]) h.yaw = wrap(h.yaw - front);
   }
-  return { holds, kicks, lead };
+  return { holds, kicks, lead, weak };
 }
 
 /** Algunos poomsae empiezan de pie y de frente: en ellos esas paradas sí son movimientos. */
@@ -228,7 +238,7 @@ function issues(move, hold, kick, p) {
   if (p.arms > 0.35) out.push(outside(hold.arm, ARMS[move.arms]) > 0 ? 'Los brazos terminan demasiado altos.' : 'Los brazos terminan demasiado bajos.');
   if (move.kick && !kick) out.push('No se ve la patada.');
   if (!move.kick && kick) out.push('Aparece una patada que no toca aquí.');
-  if (move.kick && kick && kick.h < 0.2 && !/Mureup chigi/.test(move.tech)) out.push('Patada baja: súbela al menos por encima de la cintura.');
+  if (move.kick && kick && kick.h < 0.2 && !/Mureup chigi/.test(move.tech)) (inDepth(move) ? posture : out).push('Patada baja: súbela al menos por encima de la cintura.');
   return { posture, other };
 }
 
@@ -245,18 +255,30 @@ export function evaluatePoomsae(frames, moves) {
   const mirrored = flipped.total < normal.total * 0.75;
   const { match, total } = mirrored ? flipped : normal;
   const sign = mirrored ? -1 : 1;
+  const { front } = mirrored ? flipped : normal;
+  moves.forEach((move, i) => {
+    if (match[i] || !match[i - 1] || !match[i + 1]) return;
+    const from = match[i - 1].hold.t, to = match[i + 1].hold.t;
+    const kick = events.kicks.find((k) => k.t > from && k.t < to) ?? null;
+    const best = events.weak.filter((h) => h.t > from + 0.4 && h.t < to - 0.4)
+      .map((h) => ({ ...h, yaw: wrap(h.yaw - front) }))
+      .map((hold) => ({ hold, kick, c: cost(mismatch(move, hold, kick, sign)) }))
+      .sort((a, b) => a.c - b.c)[0];
+    if (best && best.c < 0.12) match[i] = { ...best, linked: true };
+  });
 
   const result = moves.map((move, i) => {
     if (!match[i]) return { ...move, t: null, score: 0, status: 'no', issues: ['No lo he encontrado en el vídeo.'] };
-    const { hold, kick } = match[i];
+    const { hold, kick, linked } = match[i];
     const p = mismatch(move, hold, kick, sign);
     const { posture, other } = issues(move, hold, kick, p);
+    if (linked) other.push('Lo encadenas sin parar: marca el final de la técnica.');
     const doubtful = inDepth(move) && posture.length > 0;
     const trust = doubtful ? 0.5 : 1;
     const list = [...other, ...posture];
     const lowKick = move.kick && kick && kick.h < 0.2 && !/Mureup chigi/.test(move.tech) ? 0.15 : 0;
     const lean = clamp((hold.lean - 18) / 60, 0, 0.2) || 0;
-    const score = Math.round(100 * clamp(1 - (0.45 * p.stance * trust + 0.25 * p.dir + 0.25 * p.arms + 0.35 * p.kick + lowKick + lean * trust), 0, 1));
+    const score = Math.round(100 * clamp(1 - (0.45 * p.stance * trust + 0.25 * p.dir + 0.25 * p.arms + 0.35 * p.kick + lowKick * trust + (linked ? 0.1 : 0) + lean * trust), 0, 1));
     return { ...move, t: hold.t, score, issues: list, doubtful, status: !list.length ? 'bien' : doubtful && !other.length ? 'revisar' : 'mejorable' };
   });
   const found = result.filter((r) => r.t !== null).length;

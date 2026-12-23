@@ -6,10 +6,11 @@ const BAD = '#ff4d6d';
 const POINT = '#ffffff';
 
 /** Dibuja landmarks normalizados (raw) sobre el canvas. `bad` = Set de índices a resaltar. */
-export function drawPose(ctx, raw, { bad = new Set(), mirror = false } = {}) {
+export function drawPose(ctx, raw, { bad = new Set(), mirror = false, over = false, label = '', dim = false } = {}) {
   const { width: w, height: h } = ctx.canvas;
-  ctx.clearRect(0, 0, w, h);
+  if (!over) ctx.clearRect(0, 0, w, h);
   if (!raw) return;
+  ctx.globalAlpha = dim ? 0.4 : 1;
   const X = (p) => (mirror ? 1 - p.x : p.x) * w;
   const lw = Math.max(2, w / 220);
   ctx.lineCap = 'round';
@@ -31,6 +32,16 @@ export function drawPose(ctx, raw, { bad = new Set(), mirror = false } = {}) {
     ctx.arc(X(p), p.y * h, lw * (bad.has(i) ? 2.4 : 1.4), 0, Math.PI * 2);
     ctx.fill();
   }
+  if (label) {
+    const r = lw * 4.5, x = X(raw[0]), y = Math.max(r, Math.min(...raw.slice(0, 13).map((p) => p.y)) * h - r * 2);
+    ctx.fillStyle = dim ? '#8b93a7' : OK;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#062317';
+    ctx.font = `700 ${r * 1.3}px system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, x, y);
+  }
+  ctx.globalAlpha = 1;
 }
 
 /** Índices de landmarks de las articulaciones con más de `threshold` grados de error. */
@@ -56,16 +67,24 @@ export function nearestIndex(frames, t) {
 
 /**
  * Mantiene el esqueleto sincronizado con la reproducción del vídeo.
+ * getOthers() devuelve { label, list: [{ frames, label }] } si hay más personas.
  * getFrames() devuelve los fotogramas analizados; getBad(t) los puntos a resaltar en ese instante.
  */
-export function attachOverlay(video, canvas, getFrames, getBad = () => new Set()) {
+export function attachOverlay(video, canvas, getFrames, getBad = () => new Set(), getOthers = () => null) {
   const ctx = canvas.getContext('2d');
   const render = () => {
     const frames = getFrames();
     if (!frames || !frames.length) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
     if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
     const i = nearestIndex(frames, video.currentTime);
-    drawPose(ctx, i >= 0 ? frames[i].raw : null, { bad: i >= 0 ? getBad(frames[i].t) : new Set() });
+    // Con varias personas: las demás, atenuadas; la elegida, encima.
+    const others = getOthers();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const o of others?.list ?? []) {
+      const k = nearestIndex(o.frames, video.currentTime);
+      if (k >= 0) drawPose(ctx, o.frames[k].raw, { over: true, dim: true, label: o.label });
+    }
+    drawPose(ctx, i >= 0 ? frames[i].raw : null, { bad: i >= 0 ? getBad(frames[i].t) : new Set(), over: true, label: others?.label });
   };
   let raf = 0;
   const loop = () => { render(); if (!video.paused && !video.ended) raf = requestAnimationFrame(loop); };

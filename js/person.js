@@ -15,7 +15,8 @@ export function boxOf(raw, W, H) {
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
 }
 const sizeOf = (b) => Math.max(b.w, b.h);
-const gap = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy) / Math.max(sizeOf(a), sizeOf(b), 1);
+/** Distancia entre dos cajas, en alturas de persona. */
+export const gap = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy) / Math.max(sizeOf(a), sizeOf(b), 1);
 
 /** Trozos en los que buscar: la imagen entera, cuadrados grandes y otros más pequeños. */
 export function tiles(W, H) {
@@ -49,9 +50,7 @@ export function dedupe(found) {
  * hint: { t, x, y } en píxeles, si el usuario ha señalado a alguien.
  * Devuelve [{ t, box }] (camino de menor coste), o [] si no hay nadie.
  */
-export function choosePath(samples, hint = null) {
-  const used = samples.filter((s) => s.found.length);
-  if (!used.length) return [];
+export function choosePath(samples, hint = null, travel = 0.25) {
   const value = (s, c) => {
     // Sin movimiento casi seguro que es un objeto de la pared.
     let v = c.score * (0.15 + 0.85 * clamp(c.motion / 0.06, 0, 1));
@@ -65,31 +64,84 @@ export function choosePath(samples, hint = null) {
   const jump = (a, b, dt) => {
     const d = gap(a, b), speed = d / Math.max(dt, 0.5);
     const scale = Math.abs(Math.log(sizeOf(a) / sizeOf(b)));
-    return Math.min(d, 3) * 0.25 + Math.max(0, speed - 0.5) * 0.8 + scale * 0.3;
+    return Math.min(d, 3) * travel + Math.max(0, speed - 0.5) * 0.8 + scale * 0.3;
   };
-  let best = used[0].found.map((c) => value(used[0], c));
-  const back = [];
-  for (let i = 1; i < used.length; i++) {
-    const from = [];
-    const next = used[i].found.map((c, k) => {
-      let top = -Infinity;
-      used[i - 1].found.forEach((p, j) => {
-        const v = best[j] - jump(p.box, c.box, used[i].t - used[i - 1].t);
-        if (v > top) { top = v; from[k] = j; }
-      });
-      return top + value(used[i], c);
-    });
-    back.push(from);
-    best = next;
+  // Mejor camino que acaba en cada detección. Se pueden saltar muestras: en alguna no se la ve.
+  const nodes = [];
+  let end = null;
+  for (const s of samples) {
+    const earlier = nodes.length;
+    for (const c of s.found) {
+      const node = { t: s.t, box: c.box, total: 0, prev: null };
+      for (let k = 0; k < earlier; k++) {
+        const v = nodes[k].total - jump(nodes[k].box, c.box, s.t - nodes[k].t);
+        if (v > node.total) { node.total = v; node.prev = nodes[k]; }
+      }
+      node.total += value(s, c);
+      nodes.push(node);
+      if (!end || node.total > end.total) end = node;
+    }
   }
-  let k = best.indexOf(Math.max(...best));
   const path = [];
-  for (let i = used.length - 1; i >= 0; i--) {
-    path.push({ t: used[i].t, box: used[i].found[k].box });
-    if (i) k = back[i - 1][k];
-  }
+  for (let n = end; n; n = n.prev) path.push({ t: n.t, box: n.box });
   return path.reverse();
 }
+
+/** Posición estimada en el instante t a partir de un camino [{ t, box }]. */
+export function boxAt(path, t) {
+  const i = path.findIndex((p) => p.t >= t);
+  if (i <= 0) return path[i === 0 ? 0 : path.length - 1].box;
+  const a = path[i - 1], b = path[i], q = (t - a.t) / (b.t - a.t);
+  return Object.fromEntries(['cx', 'cy', 'w', 'h'].map((k) => [k, a.box[k] + (b.box[k] - a.box[k]) * q]));
+}
+
+/** Cosas que parecen un cuerpo pero no se mueven en todo el vídeo: nunca se deben seguir. */
+export function stillObjects(samples, paths) {
+  const still = samples.flatMap((s) => s.found.filter((c) => c.motion < 0.015).map((c) => c.box));
+  const out = [];
+  for (const b of still) {
+    if (out.some((o) => gap(o, b) < 0.25)) continue;
+    const times = still.filter((o) => gap(o, b) < 0.25).length;
+    const someone = paths.some((path) => path.some((p) => gap(p.box, b) < 0.25));
+    if (times >= samples.length * 0.4 && !someone) out.push(b);
+  }
+  return out;
+}
+
+/**
+ * Caminos de todas las personas que hacen el poomsae, de izquierda a derecha.
+ * Se busca la que mejor se ve, se retiran sus detecciones y se repite.
+ */
+export function choosePaths(samples, max = 6) {
+  let rest = samples.map((s) => ({ ...s, found: [...s.found] }));
+  const people = [];
+  let reference = 0;
+  while (people.length < max) {
+    const path = choosePath(rest, null, 0.6); // más caro moverse: que no salte de una persona a otra
+    if (!path.length) break;
+    const size = path.map((p) => sizeOf(p.box)).sort((a, b) => a - b)[path.length >> 1];
+    let quality = 0;
+    const kept = path.filter((p) => {
+      const c = rest.find((s) => s.t === p.t).found.find((f) => f.box === p.box);
+      const ok = sizeOf(p.box) / size < 1.8 && size / sizeOf(p.box) < 1.8;
+      if (ok) quality += c.score * clamp(c.motion / 0.06, 0, 1);
+      return ok;
+    });
+    quality /= samples.length;
+    reference ||= quality;
+    // Público, objetos y reflejos parciales: se ven peor, se mueven menos o salen a ratos.
+    if (quality < reference * 0.35 || quality < 0.08 || kept.length < samples.length * 0.4) break;
+    people.push(kept);
+    rest = rest.map((s) => {
+      const mine = path.find((p) => p.t === s.t);
+      return mine ? { ...s, found: s.found.filter((c) => gap(c.box, mine.box) >= 0.35) } : s;
+    });
+  }
+  const x = (path) => path.reduce((s, p) => s + p.box.cx, 0) / path.length;
+  return people.sort((a, b) => x(a) - x(b));
+}
+
+const ZOOMS = [[2.4, 1.35], [2, 3], [1.5, 2.7], [1.2, 2.2]];
 
 /**
  * Sigue a una persona a partir del último sitio en que se la vio.
@@ -107,17 +159,24 @@ export class Follower {
     this.lost = 0;
   }
 
+  /** Mientras no se la vea, dónde debería estar. */
+  expect(box) {
+    if (this.lost) this.box = { ...this.box, cx: box.cx, cy: box.cy };
+  }
+
   around(k) {
     const side = Math.max(sizeOf(this.box), this.H * 0.08) * k;
     return { x: this.box.cx - side / 2, y: this.box.cy - side / 2, w: side, h: side };
   }
 
   /** De los cuerpos encontrados, el que encaja con la persona que se seguía. */
-  pick(poses) {
+  pick(poses, others = []) {
     return poses
       .map((p) => ({ ...p, box: boxOf(p.raw, this.W, this.H) }))
       .map((p) => ({ ...p, d: gap(p.box, this.box), ratio: sizeOf(p.box) / sizeOf(this.box) }))
       .filter((p) => p.d < 0.5 + 0.2 * this.lost && p.ratio > 0.45 && p.ratio < 2.2)
+      // Con varias personas: ni la que ya sigue otro, ni la que encaja mejor con otro.
+      .filter((p) => !others.some((o) => (o.seen ? gap(p.box, o.box) < 0.2 : gap(p.box, o.box) < p.d * 0.7)))
       .sort((a, b) => a.d - b.d)[0];
   }
 
@@ -131,16 +190,19 @@ export class Follower {
     this.fresh = 0;
   }
 
-  /** Analiza un fotograma. Devuelve { raw, lm } en coordenadas del vídeo, o null. */
-  step(source) {
+  /**
+   * Analiza un fotograma. Devuelve { raw, lm } en coordenadas del vídeo, o null.
+   * others: [{ box, seen }], dónde están las demás personas (seen = ya localizada en este fotograma).
+   */
+  step(source, others = []) {
     if (!this.box) return null;
     this.moveZone();
-    const tracked = this.tracker && this.pick(this.tracker.track(source, this.zone));
+    const tracked = this.tracker && this.pick(this.tracker.track(source, this.zone), others);
     let near = tracked;
     // Recién empezado, el seguimiento aún no es fiable: se prefiere una detección nueva.
-    if (!tracked || this.fresh < 3) near = this.pick(this.detectIn(source, this.around(1.7))) ?? tracked;
-    // Si se la pierde, la zona crece hasta volver a encontrarla.
-    near ??= this.pick(this.detectIn(source, this.around(Math.min(2.4 * 1.2 ** this.lost, 4.5))));
+    if (!tracked || this.fresh < 3) near = this.pick(this.detectIn(source, this.around(1.7)), others) ?? tracked;
+    // Si no se la ve, se prueba con otros tamaños de recorte: el detector es sensible al encuadre.
+    for (const k of ZOOMS[this.lost % ZOOMS.length]) near ??= this.pick(this.detectIn(source, this.around(k)), others);
     if (tracked) this.fresh++;
     else { this.tracker?.reset(); this.fresh = 0; }
     if (!near) { this.lost++; return null; }

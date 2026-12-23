@@ -45,6 +45,9 @@
             <label class="small">Poomsae
               <select id="a-poomsae"><option value="">Sin elegir (análisis general)</option></select>
             </label>
+            <label class="small">Analizar a
+              <select id="a-who"><option value="una">Una persona</option><option value="todas">Todas (hasta 6)</option></select>
+            </label>
             <label class="small">Fotogramas por segundo
               <select id="a-fps"><option>5</option><option selected>10</option><option>15</option></select>
             </label>
@@ -52,6 +55,11 @@
             <button id="a-cancel" hidden>Cancelar</button>
           </div>
           <progress id="a-progress" max="1" value="0" hidden></progress>
+          <div id="a-people" hidden>
+            <h3>Personas <span class="hint">(de izquierda a derecha)</span></h3>
+            <div id="a-people-list" class="people"></div>
+            <button id="a-people-remove" class="link">Quitar a la persona elegida (público, reflejo…)</button>
+          </div>
           <details id="a-sequence" hidden>
             <summary>Ver la secuencia que se va a evaluar</summary>
             <ol></ol>

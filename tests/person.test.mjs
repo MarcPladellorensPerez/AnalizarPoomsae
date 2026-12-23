@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tiles, choosePath, Follower, dedupe, bodyScore } from '../js/person.js';
+import { tiles, choosePath, choosePaths, stillObjects, Follower, dedupe, bodyScore } from '../js/person.js';
 
 const W = 1280, H = 720;
 const box = (cx, cy, h = 260) => ({ cx, cy, w: h * 0.35, h });
@@ -64,4 +64,64 @@ test('el seguimiento no salta a un objeto y recupera a la persona', () => {
     if (!visible) assert.equal(p, null);
     else assert.ok(Math.abs(p.raw[0].x * W - me.cx) < 80);
   }
+});
+
+const crowd = (n) => Array.from({ length: 9 }, (_, i) => ({ t: i * 5, found: [
+  ...Array.from({ length: n }, (_, k) => ({ box: box(250 + k * 260 + 20 * (i % 3), 450), score: 0.7 - k * 0.05, motion: 0.1 })),
+  { box: box(1190, 200, 120), score: 0.7, motion: 0.004 },
+] }));
+
+test('encuentra a todas las personas, de izquierda a derecha, y no a los objetos', () => {
+  for (const n of [1, 2, 3, 4]) {
+    const paths = choosePaths(crowd(n));
+    assert.equal(paths.length, n);
+    paths.forEach((p, k) => assert.ok(p.every((q) => Math.abs(q.box.cx - 250 - k * 260) < 50)));
+  }
+});
+
+test('quien solo pasa por delante no cuenta como participante', () => {
+  const s = crowd(2);
+  s[3].found.push({ box: box(1000, 450), score: 0.9, motion: 0.2 });
+  assert.equal(choosePaths(s).length, 2);
+});
+
+test('dos personas que se acercan no acaban siendo la misma', () => {
+  let a = box(400, 450), b = box(800, 450);
+  // El seguimiento, traicionero: siempre devuelve a la primera.
+  const make = () => new Follower(() => [body(a), body(b)], W, H, { track: () => [body(a)], reset() {} });
+  const fa = make(), fb = make();
+  fa.start(a); fb.start(b);
+  for (let i = 0; i < 80; i++) {
+    const near = Math.sin((i / 80) * Math.PI) * 130;
+    a = box(400 + near, 450); b = box(800 - near, 450);
+    const pa = fa.step({}, [{ box: fb.box, seen: false }]);
+    const pb = fb.step({}, [{ box: fa.box, seen: true }]);
+    assert.ok(Math.abs(pa.raw[0].x * W - a.cx) < 60 && Math.abs(pb.raw[0].x * W - b.cx) < 60, `fotograma ${i}`);
+  }
+});
+
+test('separa a las personas aunque en algunas muestras no se las vea', () => {
+  // Detecciones reales de un vídeo de prueba con tres figuras: [x, puntuación, movimiento].
+  const seen = [
+    [[533, 0.51, 0.124], [193, 0.39, 0.107], [873, 0.34, 0.106]], [[567, 0.27, 0.062]], [[165, 0.37, 0.054], [843, 0.2, 0.046]],
+    [[184, 0.82, 0.08], [876, 0.77, 0.13], [537, 0.65, 0.128]], [[849, 0.38, 0.061], [503, 0.26, 0.045]], [[198, 0.67, 0.107], [889, 0.6, 0.059]],
+    [[537, 0.65, 0.134]], [[195, 0.63, 0.085], [879, 0.36, 0.063]], [[189, 0.59, 0.087], [505, 0.57, 0.067]],
+  ];
+  const samples = seen.map((list, i) => ({ t: 0.4 + 1.8 * i, found: [
+    { box: box(1185, 345, 295), score: 0.67, motion: 0 },
+    ...list.map(([x, score, motion]) => ({ box: box(x, 465, 310), score, motion })),
+  ] }));
+  const paths = choosePaths(samples);
+  assert.equal(paths.length, 3);
+  [180, 530, 870].forEach((x, k) => assert.ok(paths[k].every((q) => Math.abs(q.box.cx - x) < 60)));
+});
+
+test('los objetos quietos se identifican para no seguirlos nunca', () => {
+  const samples = crowd(3);
+  const objects = stillObjects(samples, choosePaths(samples));
+  assert.equal(objects.length, 1);
+  assert.equal(objects[0].cx, 1190);
+  const wall = body(objects[0]), f = new Follower(() => [wall], W, H, { track: () => [wall], reset() {} });
+  f.start(box(1130, 260, 150));
+  for (let i = 0; i < 20; i++) assert.equal(f.step({}, objects.map((b) => ({ box: b, seen: true }))), null);
 });
