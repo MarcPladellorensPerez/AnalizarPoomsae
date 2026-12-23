@@ -1373,6 +1373,25 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
     }
     return { total: total / M, match };
   }
+  function alignFront(moves, events, sign) {
+    const turned = (front) => ({ ...events, holds: events.holds.map((h) => ({ ...h, yaw: wrap(h.yaw - front) })) });
+    const attempt = (front) => ({ ...align(moves, turned(front), sign), front });
+    let best = attempt(0);
+    for (const front of [90, -90, 180]) {
+      const r = attempt(front);
+      if (r.total < best.total - 0.02) best = r;
+    }
+    for (let k = 0; k < 3; k++) {
+      const off = best.match.map((m, i) => m && moves[i].dir !== null && moves[i].stance !== "-" ? sign * wrap(m.hold.yaw * sign - moves[i].dir) : null).filter((v) => v !== null);
+      if (off.length < 4) break;
+      const shift = circularMean(off);
+      if (Math.abs(shift) < 5) break;
+      const r = attempt(wrap(best.front + shift));
+      if (r.total > best.total) break;
+      best = r;
+    }
+    return best;
+  }
   var deg = (v) => `${Math.round(v)}°`;
   var inDepth = (move) => (move.dir === null || Math.abs(Math.cos(move.dir * Math.PI / 180)) > 0.5) && move.stance !== "juchum" && move.stance !== "junto";
   function issues(move, hold, kick, p) {
@@ -1400,7 +1419,7 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
   }
   function evaluatePoomsae(frames, moves) {
     const events = withLead(findEvents(frames), moves);
-    const normal = align(moves, events, 1), flipped = align(moves, events, -1);
+    const normal = alignFront(moves, events, 1), flipped = alignFront(moves, events, -1);
     const mirrored = flipped.total < normal.total * 0.75;
     const { match, total } = mirrored ? flipped : normal;
     const sign = mirrored ? -1 : 1;
@@ -1431,7 +1450,7 @@ button.link { background: none; border: 0; padding: 8px 0 0; color: #8ec5ff; tex
     const events = findEvents(frames);
     return Object.entries(POOMSAE).map(([name, moves]) => {
       const own = withLead(events, moves);
-      return { name, fit: Math.min(align(moves, own, 1).total, align(moves, own, -1).total) };
+      return { name, fit: Math.min(alignFront(moves, own, 1).total, alignFront(moves, own, -1).total) };
     }).sort((a, b) => a.fit - b.fit)[0];
   }
 

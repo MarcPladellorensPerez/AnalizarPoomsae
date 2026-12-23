@@ -175,6 +175,32 @@ function align(moves, { holds, kicks }, sign) {
   return { total: total / M, match };
 }
 
+/**
+ * Empareja sin fiarse de hacia dónde miraba la persona al empezar (puede estar saludando o
+ * colocándose): prueba varios frentes y se queda con el que mejor encaja con toda la secuencia.
+ * Devuelve { total, match, front }, con las paradas ya giradas a ese frente.
+ */
+function alignFront(moves, events, sign) {
+  const turned = (front) => ({ ...events, holds: events.holds.map((h) => ({ ...h, yaw: wrap(h.yaw - front) })) });
+  const attempt = (front) => ({ ...align(moves, turned(front), sign), front });
+  let best = attempt(0);
+  for (const front of [90, -90, 180]) {
+    const r = attempt(front);
+    if (r.total < best.total - 0.02) best = r;
+  }
+  // Ajuste fino: el error de orientación que comparten todos los movimientos es del frente, no de la persona.
+  for (let k = 0; k < 3; k++) {
+    const off = best.match.map((m, i) => (m && moves[i].dir !== null && moves[i].stance !== '-' ? sign * wrap(m.hold.yaw * sign - moves[i].dir) : null)).filter((v) => v !== null);
+    if (off.length < 4) break;
+    const shift = circularMean(off);
+    if (Math.abs(shift) < 5) break;
+    const r = attempt(wrap(best.front + shift));
+    if (r.total > best.total) break;
+    best = r;
+  }
+  return best;
+}
+
 const deg = (v) => `${Math.round(v)}°`;
 
 // Mirando a la cámara o de espaldas, la zancada va en profundidad, que es lo que peor
@@ -215,7 +241,7 @@ function issues(move, hold, kick, p) {
  */
 export function evaluatePoomsae(frames, moves) {
   const events = withLead(findEvents(frames), moves);
-  const normal = align(moves, events, 1), flipped = align(moves, events, -1);
+  const normal = alignFront(moves, events, 1), flipped = alignFront(moves, events, -1);
   const mirrored = flipped.total < normal.total * 0.75;
   const { match, total } = mirrored ? flipped : normal;
   const sign = mirrored ? -1 : 1;
@@ -250,7 +276,7 @@ export function guessPoomsae(frames) {
   return Object.entries(POOMSAE)
     .map(([name, moves]) => {
       const own = withLead(events, moves);
-      return { name, fit: Math.min(align(moves, own, 1).total, align(moves, own, -1).total) };
+      return { name, fit: Math.min(alignFront(moves, own, 1).total, alignFront(moves, own, -1).total) };
     })
     .sort((a, b) => a.fit - b.fit)[0];
 }

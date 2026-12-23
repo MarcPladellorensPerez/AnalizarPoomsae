@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { POOMSAE } from '../js/poomsae.js';
 import { evaluatePoomsae, guessPoomsae } from '../js/movements.js';
-import { perform } from './fake-poomsae.mjs';
+import { perform, buildPose } from './fake-poomsae.mjs';
 
 const forms = Object.entries(POOMSAE);
 const T1 = forms[0][1];
@@ -83,4 +83,16 @@ test('el saludo inicial no se cuenta como movimientos', () => {
   const still = Array.from({ length: 50 }, (_, i) => ({ ...plain[0], t: i / 10 }));
   const r = evaluatePoomsae([...still, ...plain.map((f) => ({ ...f, t: f.t + 5 }))], T1);
   assert.ok(r.score > 90, `nota ${r.score}`);
+});
+
+test('la orientación no depende de hacia dónde se mire al empezar', () => {
+  // En un vídeo real se empieza saludando o colocándose, y ese no es el frente del poomsae.
+  const T3 = POOMSAE['Taegeuk 3 (Sam Jang)'];
+  const main = perform(T3, { fps: 10, noise: 0.01 }).map((f) => ({ ...f, t: f.t + 6 }));
+  for (const dir of [0, 30, 60, 90, -60, 150, 180]) {
+    const before = Array.from({ length: 60 }, (_, i) => ({ t: i / 10, lm: buildPose({ dir }) }));
+    const r = evaluatePoomsae([...before, ...main], T3);
+    assert.ok(!r.mirrored && r.score >= 97, `inicio girado ${dir}: ${r.score}`);
+    assert.equal(r.moves.filter((m) => m.issues.some((x) => /orientación/.test(x))).length, 0);
+  }
 });
